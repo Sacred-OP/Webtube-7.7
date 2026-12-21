@@ -1,0 +1,151 @@
+{
+  "entities": {
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Per-user synced WEBTUBE preferences, visible portal cards, and last visited portal URLs.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this settings document."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Optional Google account display name."
+        },
+        "darkTheme": {
+          "type": "boolean",
+          "description": "Whether dark theme is enabled."
+        },
+        "adBlockEnabled": {
+          "type": "boolean",
+          "description": "Whether web ad-blocking is enabled."
+        },
+        "bgPlayEnabled": {
+          "type": "boolean",
+          "description": "Whether background screen-off media playback is enabled."
+        },
+        "landscapeMode": {
+          "type": "boolean",
+          "description": "Whether forced landscape mode is enabled."
+        },
+        "syncWebDarkTheme": {
+          "type": "boolean",
+          "description": "Whether web pages sync with the app dark theme."
+        },
+        "smartStudioDesktopMode": {
+          "type": "boolean",
+          "description": "Whether YouTube Studio automatically opens in desktop mode."
+        },
+        "visiblePortals": {
+          "type": "array",
+          "description": "Bounded list of visible WebPortal IDs."
+        },
+        "lastVisitedYoutubeUrl": {
+          "type": "string",
+          "description": "Last visited YouTube Mobile URL."
+        },
+        "lastVisitedStudioUrl": {
+          "type": "string",
+          "description": "Last visited YouTube Studio URL."
+        },
+        "lastVisitedAnimeSaltUrl": {
+          "type": "string",
+          "description": "Last visited AnimeSalt.cx URL."
+        },
+        "lastVisitedMovieBoxUrl": {
+          "type": "string",
+          "description": "Last visited MovieBox HD URL."
+        },
+        "lastVisitedGameSnacksUrl": {
+          "type": "string",
+          "description": "Last visited GameSnacks URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on update."
+        }
+      },
+      "required": [
+        "userId",
+        "darkTheme",
+        "adBlockEnabled",
+        "bgPlayEnabled",
+        "landscapeMode",
+        "syncWebDarkTheme",
+        "smartStudioDesktopMode",
+        "visiblePortals",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PinnedPageDoc": {
+      "title": "PinnedPageDoc",
+      "description": "A user-pinned web page shortcut synced to the user's cloud workspace.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this pinned page."
+        },
+        "title": {
+          "type": "string",
+          "description": "Page title displayed on the home workspace."
+        },
+        "url": {
+          "type": "string",
+          "description": "Target portal URL."
+        },
+        "portalId": {
+          "type": "string",
+          "enum": [
+            "youtube_mobile",
+            "youtube_studio",
+            "animesalt",
+            "movieboxhd",
+            "gamesnacks"
+          ],
+          "description": "Portal identifier."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on update."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "url",
+        "portalId",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserSettings"
+      },
+      "description": "User-owned WEBTUBE preferences and last visited portal session URLs."
+    },
+    "/users/{userId}/pinned_pages/{pinId}": {
+      "schema": {
+        "$ref": "#/entities/PinnedPageDoc"
+      },
+      "description": "User-owned pinned workspace page shortcuts."
+    }
+  }
+}

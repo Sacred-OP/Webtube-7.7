@@ -1,0 +1,8 @@
+{
+  "name": "Integrations webtube ",
+  "description": "A lightweight Android browser with quick theme switching and a reload button for your favorite web apps.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

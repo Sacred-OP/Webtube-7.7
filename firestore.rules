@@ -1,0 +1,182 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny all unmatched paths by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidPortalId(portalId) {
+      return portalId in ['youtube_mobile', 'youtube_studio', 'animesalt', 'movieboxhd', 'gamesnacks'];
+    }
+
+    function isValidUrlString(val) {
+      return val is string && val.size() >= 1 && val.size() <= 2048;
+    }
+
+    function isValidUserSettings(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.darkTheme is bool &&
+             data.adBlockEnabled is bool &&
+             data.bgPlayEnabled is bool &&
+             data.landscapeMode is bool &&
+             data.syncWebDarkTheme is bool &&
+             data.smartStudioDesktopMode is bool &&
+             data.visiblePortals is list &&
+             data.visiblePortals.size() <= 5 &&
+             data.visiblePortals.hasOnly(['youtube_mobile', 'youtube_studio', 'animesalt', 'movieboxhd', 'gamesnacks']) &&
+             (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120)) &&
+             (!('lastVisitedYoutubeUrl' in data) || isValidUrlString(data.lastVisitedYoutubeUrl)) &&
+             (!('lastVisitedStudioUrl' in data) || isValidUrlString(data.lastVisitedStudioUrl)) &&
+             (!('lastVisitedAnimeSaltUrl' in data) || isValidUrlString(data.lastVisitedAnimeSaltUrl)) &&
+             (!('lastVisitedMovieBoxUrl' in data) || isValidUrlString(data.lastVisitedMovieBoxUrl)) &&
+             (!('lastVisitedGameSnacksUrl' in data) || isValidUrlString(data.lastVisitedGameSnacksUrl));
+    }
+
+    function isValidPinnedPage(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             isValidUrlString(data.url) &&
+             data.portalId is string && data.portalId.size() <= 40 && isValidPortalId(data.portalId);
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId',
+                         'darkTheme',
+                         'adBlockEnabled',
+                         'bgPlayEnabled',
+                         'landscapeMode',
+                         'syncWebDarkTheme',
+                         'smartStudioDesktopMode',
+                         'visiblePortals',
+                         'createdAt',
+                         'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId',
+                         'displayName',
+                         'darkTheme',
+                         'adBlockEnabled',
+                         'bgPlayEnabled',
+                         'landscapeMode',
+                         'syncWebDarkTheme',
+                         'smartStudioDesktopMode',
+                         'visiblePortals',
+                         'lastVisitedYoutubeUrl',
+                         'lastVisitedStudioUrl',
+                         'lastVisitedAnimeSaltUrl',
+                         'lastVisitedMovieBoxUrl',
+                         'lastVisitedGameSnacksUrl',
+                         'createdAt',
+                         'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidUserSettings(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserSettings(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName',
+                         'darkTheme',
+                         'adBlockEnabled',
+                         'bgPlayEnabled',
+                         'landscapeMode',
+                         'syncWebDarkTheme',
+                         'smartStudioDesktopMode',
+                         'visiblePortals',
+                         'lastVisitedYoutubeUrl',
+                         'lastVisitedStudioUrl',
+                         'lastVisitedAnimeSaltUrl',
+                         'lastVisitedMovieBoxUrl',
+                         'lastVisitedGameSnacksUrl',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      match /pinned_pages/{pinId} {
+        allow get: if isSignedIn() && isValidId(pinId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(pinId) &&
+                         request.auth.uid == userId &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId',
+                           'title',
+                           'url',
+                           'portalId',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId',
+                           'title',
+                           'url',
+                           'portalId',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         isValidPinnedPage(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(pinId) &&
+                         request.auth.uid == userId &&
+                         isValidPinnedPage(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title',
+                           'url',
+                           'portalId',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(pinId) && request.auth.uid == userId;
+      }
+    }
+  }
+}
