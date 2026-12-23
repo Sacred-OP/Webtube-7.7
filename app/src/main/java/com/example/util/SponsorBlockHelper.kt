@@ -79,7 +79,7 @@ object SponsorBlockHelper {
                 requestMethod = "GET"
                 connectTimeout = 5_000
                 readTimeout = 5_000
-                setRequestProperty("User-Agent", "WEBTUBE-Android/8.0")
+                setRequestProperty("User-Agent", "WEBTUBE-Android/8.1")
             }
             if (connection.responseCode == 404) {
                 cache[cacheKey] = emptyList()

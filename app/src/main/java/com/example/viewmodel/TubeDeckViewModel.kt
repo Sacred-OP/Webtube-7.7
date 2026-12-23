@@ -23,6 +23,7 @@ import com.example.model.WatchlistItem
 import com.example.model.WebPortal
 import com.example.model.YT_ULTRA_DOWNLOADER_URL
 import com.example.service.BackgroundMediaService
+import com.example.util.AccountSessionManager
 import com.example.util.DriveFolderCheckResult
 import com.example.util.DriveUpdateHelper
 import com.example.util.NetworkUtils
@@ -77,6 +78,14 @@ class TubeDeckViewModel(application: Application) : AndroidViewModel(application
         val rssChannels = loadRssChannels()
         val toolbarOrder = ToolbarActionId.parseOrder(prefs.getString(KEY_TOOLBAR_ORDER, null))
 
+        val initialAccountState = AccountSessionManager.loadState(getApplication(), isGuestMode = false)
+        if (!initialAccountState.isGuestMode && initialAccountState.activeAccountId != null) {
+            AccountSessionManager.restoreSavedSessionIfLiveMissing(
+                context = getApplication(),
+                accountId = initialAccountState.activeAccountId,
+                isGuestMode = false
+            )
+        }
         return TubeDeckUiState(
             currentDestination = ScreenDestination.AppSelector,
             isDarkTheme = isDark,
@@ -121,7 +130,8 @@ class TubeDeckViewModel(application: Application) : AndroidViewModel(application
             watchHistory = history,
             watchlist = watchlist,
             rssChannels = rssChannels,
-            toolbarOrder = toolbarOrder
+            toolbarOrder = toolbarOrder,
+            accountCenterState = initialAccountState
         )
     }
 
@@ -481,12 +491,257 @@ class TubeDeckViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun returnToAppSelector() {
+        captureActiveAccountSession()
         _uiState.update { state ->
             state.copy(
                 currentDestination = ScreenDestination.AppSelector,
                 statusBannerMessage = null
             )
         }
+    }
+
+    fun captureActiveAccountSession() {
+        val currentAccount = _uiState.value.accountCenterState
+        if (currentAccount.isGuestMode || currentAccount.activeAccountId.isNullOrBlank()) {
+            return
+        }
+        val app = getApplication<Application>()
+        val captured = AccountSessionManager.captureCurrentSessionForAccount(
+            context = app,
+            accountId = currentAccount.activeAccountId,
+            isGuestMode = false
+        )
+        if (captured) {
+            val refreshed = AccountSessionManager.loadState(app, isGuestMode = false)
+            _uiState.update { state ->
+                if (state.accountCenterState.isGuestMode) state else state.copy(accountCenterState = refreshed)
+            }
+        }
+    }
+
+    fun addAccount(label: String, openSignIn: Boolean = true) {
+        val app = getApplication<Application>()
+        val current = _uiState.value.accountCenterState
+        val updatedState = AccountSessionManager.createAndActivateAccount(
+            context = app,
+            requestedLabel = label,
+            currentActiveAccountId = current.activeAccountId,
+            currentlyInGuestMode = current.isGuestMode
+        )
+        val createdLabel = updatedState.activeAccount?.label ?: "Account"
+        _uiState.update { state ->
+            state.copy(
+                accountCenterState = updatedState,
+                youtubeWebState = state.youtubeWebState.copy(
+                    reloadTrigger = state.youtubeWebState.reloadTrigger + 1
+                ),
+                studioWebState = state.studioWebState.copy(
+                    reloadTrigger = state.studioWebState.reloadTrigger + 1
+                ),
+                animeSaltWebState = state.animeSaltWebState.copy(
+                    reloadTrigger = state.animeSaltWebState.reloadTrigger + 1
+                ),
+                gameSnacksWebState = state.gameSnacksWebState.copy(
+                    reloadTrigger = state.gameSnacksWebState.reloadTrigger + 1
+                ),
+                youtubeMusicWebState = state.youtubeMusicWebState.copy(
+                    reloadTrigger = state.youtubeMusicWebState.reloadTrigger + 1
+                ),
+                statusBannerMessage = "Switched to $createdLabel • Sign in to save session"
+            )
+        }
+        if (openSignIn) {
+            selectPortal(WebPortal.YOUTUBE_MOBILE, AccountSessionManager.GOOGLE_SIGN_IN_URL)
+        }
+    }
+
+    fun switchAccount(accountId: String) {
+        val app = getApplication<Application>()
+        val current = _uiState.value.accountCenterState
+        val updatedState = AccountSessionManager.switchToAccount(
+            context = app,
+            targetAccountId = accountId,
+            currentActiveAccountId = current.activeAccountId,
+            currentlyInGuestMode = current.isGuestMode
+        )
+        val activeLabel = updatedState.activeAccount?.label ?: "Account"
+        val restoredLastYt = prefs.getString(KEY_LAST_YT_URL, WebPortal.YOUTUBE_MOBILE.baseUrl)
+            ?: WebPortal.YOUTUBE_MOBILE.baseUrl
+        val restoredLastStudio = prefs.getString(KEY_LAST_STUDIO_URL, WebPortal.YOUTUBE_STUDIO.baseUrl)
+            ?: WebPortal.YOUTUBE_STUDIO.baseUrl
+        val restoredLastAnime = prefs.getString(KEY_LAST_ANIMESALT_URL, WebPortal.ANIMESALT.baseUrl)
+            ?: WebPortal.ANIMESALT.baseUrl
+        val restoredLastGames = prefs.getString(KEY_LAST_GAMESNACKS_URL, WebPortal.GAMESNACKS.baseUrl)
+            ?: WebPortal.GAMESNACKS.baseUrl
+        val restoredLastMusic = prefs.getString(KEY_LAST_YTMUSIC_URL, WebPortal.YOUTUBE_MUSIC.baseUrl)
+            ?: WebPortal.YOUTUBE_MUSIC.baseUrl
+
+        _uiState.update { state ->
+            state.copy(
+                accountCenterState = updatedState,
+                lastVisitedYoutubeUrl = restoredLastYt,
+                lastVisitedStudioUrl = restoredLastStudio,
+                lastVisitedAnimeSaltUrl = restoredLastAnime,
+                lastVisitedGameSnacksUrl = restoredLastGames,
+                lastVisitedYoutubeMusicUrl = restoredLastMusic,
+                youtubeWebState = state.youtubeWebState.copy(
+                    reloadTrigger = state.youtubeWebState.reloadTrigger + 1
+                ),
+                studioWebState = state.studioWebState.copy(
+                    reloadTrigger = state.studioWebState.reloadTrigger + 1
+                ),
+                animeSaltWebState = state.animeSaltWebState.copy(
+                    reloadTrigger = state.animeSaltWebState.reloadTrigger + 1
+                ),
+                gameSnacksWebState = state.gameSnacksWebState.copy(
+                    reloadTrigger = state.gameSnacksWebState.reloadTrigger + 1
+                ),
+                youtubeMusicWebState = state.youtubeMusicWebState.copy(
+                    reloadTrigger = state.youtubeMusicWebState.reloadTrigger + 1
+                ),
+                statusBannerMessage = "Switched to $activeLabel"
+            )
+        }
+    }
+
+    fun renameAccount(accountId: String, newLabel: String) {
+        val app = getApplication<Application>()
+        val updatedState = AccountSessionManager.renameAccount(
+            context = app,
+            accountId = accountId,
+            newLabel = newLabel,
+            currentlyInGuestMode = _uiState.value.accountCenterState.isGuestMode
+        )
+        _uiState.update { state ->
+            state.copy(
+                accountCenterState = updatedState,
+                statusBannerMessage = "Account renamed"
+            )
+        }
+    }
+
+    fun removeAccount(accountId: String) {
+        val app = getApplication<Application>()
+        val current = _uiState.value.accountCenterState
+        val wasActive = current.activeAccountId == accountId
+        val updatedState = AccountSessionManager.removeAccount(
+            context = app,
+            accountId = accountId,
+            currentlyInGuestMode = current.isGuestMode
+        )
+        _uiState.update { state ->
+            state.copy(
+                accountCenterState = updatedState,
+                youtubeWebState = if (wasActive && !current.isGuestMode) {
+                    state.youtubeWebState.copy(reloadTrigger = state.youtubeWebState.reloadTrigger + 1)
+                } else state.youtubeWebState,
+                studioWebState = if (wasActive && !current.isGuestMode) {
+                    state.studioWebState.copy(reloadTrigger = state.studioWebState.reloadTrigger + 1)
+                } else state.studioWebState,
+                animeSaltWebState = if (wasActive && !current.isGuestMode) {
+                    state.animeSaltWebState.copy(reloadTrigger = state.animeSaltWebState.reloadTrigger + 1)
+                } else state.animeSaltWebState,
+                gameSnacksWebState = if (wasActive && !current.isGuestMode) {
+                    state.gameSnacksWebState.copy(reloadTrigger = state.gameSnacksWebState.reloadTrigger + 1)
+                } else state.gameSnacksWebState,
+                youtubeMusicWebState = if (wasActive && !current.isGuestMode) {
+                    state.youtubeMusicWebState.copy(reloadTrigger = state.youtubeMusicWebState.reloadTrigger + 1)
+                } else state.youtubeMusicWebState,
+                statusBannerMessage = "Saved account removed"
+            )
+        }
+    }
+
+    fun enterGuestMode() {
+        val app = getApplication<Application>()
+        val current = _uiState.value.accountCenterState
+        val updatedState = AccountSessionManager.enterGuestMode(
+            context = app,
+            currentActiveAccountId = current.activeAccountId,
+            currentlyInGuestMode = current.isGuestMode
+        )
+        _uiState.update { state ->
+            state.copy(
+                accountCenterState = updatedState,
+                lastVisitedYoutubeUrl = WebPortal.YOUTUBE_MOBILE.baseUrl,
+                lastVisitedStudioUrl = WebPortal.YOUTUBE_STUDIO.baseUrl,
+                lastVisitedAnimeSaltUrl = WebPortal.ANIMESALT.baseUrl,
+                lastVisitedGameSnacksUrl = WebPortal.GAMESNACKS.baseUrl,
+                lastVisitedYoutubeMusicUrl = WebPortal.YOUTUBE_MUSIC.baseUrl,
+                youtubeWebState = state.youtubeWebState.copy(
+                    reloadTrigger = state.youtubeWebState.reloadTrigger + 1
+                ),
+                studioWebState = state.studioWebState.copy(
+                    reloadTrigger = state.studioWebState.reloadTrigger + 1
+                ),
+                animeSaltWebState = state.animeSaltWebState.copy(
+                    reloadTrigger = state.animeSaltWebState.reloadTrigger + 1
+                ),
+                gameSnacksWebState = state.gameSnacksWebState.copy(
+                    reloadTrigger = state.gameSnacksWebState.reloadTrigger + 1
+                ),
+                youtubeMusicWebState = state.youtubeMusicWebState.copy(
+                    reloadTrigger = state.youtubeMusicWebState.reloadTrigger + 1
+                ),
+                statusBannerMessage = "Guest Mode active • Not saved to app data"
+            )
+        }
+    }
+
+    fun exitGuestMode() {
+        val app = getApplication<Application>()
+        val current = _uiState.value.accountCenterState
+        val updatedState = AccountSessionManager.exitGuestMode(
+            context = app,
+            restoreAccountId = current.activeAccountId
+        )
+        val restoredLastYt = prefs.getString(KEY_LAST_YT_URL, WebPortal.YOUTUBE_MOBILE.baseUrl)
+            ?: WebPortal.YOUTUBE_MOBILE.baseUrl
+        val restoredLastStudio = prefs.getString(KEY_LAST_STUDIO_URL, WebPortal.YOUTUBE_STUDIO.baseUrl)
+            ?: WebPortal.YOUTUBE_STUDIO.baseUrl
+        val restoredLastAnime = prefs.getString(KEY_LAST_ANIMESALT_URL, WebPortal.ANIMESALT.baseUrl)
+            ?: WebPortal.ANIMESALT.baseUrl
+        val restoredLastGames = prefs.getString(KEY_LAST_GAMESNACKS_URL, WebPortal.GAMESNACKS.baseUrl)
+            ?: WebPortal.GAMESNACKS.baseUrl
+        val restoredLastMusic = prefs.getString(KEY_LAST_YTMUSIC_URL, WebPortal.YOUTUBE_MUSIC.baseUrl)
+            ?: WebPortal.YOUTUBE_MUSIC.baseUrl
+        val banner = updatedState.activeAccount?.let { "Exited Guest Mode • Restored ${it.label}" }
+            ?: "Exited Guest Mode • Guest session wiped"
+
+        _uiState.update { state ->
+            state.copy(
+                accountCenterState = updatedState,
+                lastVisitedYoutubeUrl = restoredLastYt,
+                lastVisitedStudioUrl = restoredLastStudio,
+                lastVisitedAnimeSaltUrl = restoredLastAnime,
+                lastVisitedGameSnacksUrl = restoredLastGames,
+                lastVisitedYoutubeMusicUrl = restoredLastMusic,
+                youtubeWebState = state.youtubeWebState.copy(
+                    reloadTrigger = state.youtubeWebState.reloadTrigger + 1
+                ),
+                studioWebState = state.studioWebState.copy(
+                    reloadTrigger = state.studioWebState.reloadTrigger + 1
+                ),
+                animeSaltWebState = state.animeSaltWebState.copy(
+                    reloadTrigger = state.animeSaltWebState.reloadTrigger + 1
+                ),
+                gameSnacksWebState = state.gameSnacksWebState.copy(
+                    reloadTrigger = state.gameSnacksWebState.reloadTrigger + 1
+                ),
+                youtubeMusicWebState = state.youtubeMusicWebState.copy(
+                    reloadTrigger = state.youtubeMusicWebState.reloadTrigger + 1
+                ),
+                statusBannerMessage = banner
+            )
+        }
+    }
+
+    fun openGoogleSignIn(portal: WebPortal = WebPortal.YOUTUBE_MOBILE) {
+        selectPortal(portal, AccountSessionManager.GOOGLE_SIGN_IN_URL)
+    }
+
+    fun openGoogleAccountChooser(portal: WebPortal = WebPortal.YOUTUBE_MOBILE) {
+        selectPortal(portal, AccountSessionManager.GOOGLE_ACCOUNT_CHOOSER_URL)
     }
 
     fun triggerReload() {
@@ -631,7 +886,9 @@ class TubeDeckViewModel(application: Application) : AndroidViewModel(application
                 WebPortal.YOUTUBE_MUSIC -> state.lastVisitedYoutubeMusicUrl
             }
 
-            if (cleanedUrl.startsWith("http") && cleanedUrl != previousLastUrl) {
+            val isGuestMode = state.accountCenterState.isGuestMode
+
+            if (!isGuestMode && cleanedUrl.startsWith("http") && cleanedUrl != previousLastUrl) {
                 val prefKey = when (portal) {
                     WebPortal.YOUTUBE_MOBILE -> KEY_LAST_YT_URL
                     WebPortal.YOUTUBE_STUDIO -> KEY_LAST_STUDIO_URL
@@ -662,6 +919,7 @@ class TubeDeckViewModel(application: Application) : AndroidViewModel(application
             )
 
             val updatedHistory = if (
+                !isGuestMode &&
                 state.advancedSettings.recordLocalHistory &&
                 (portal == WebPortal.YOUTUBE_MOBILE || portal == WebPortal.YOUTUBE_MUSIC) &&
                 isYouTubeVideoOrShortsUrl(cleanedUrl) &&
@@ -693,24 +951,24 @@ class TubeDeckViewModel(application: Application) : AndroidViewModel(application
             when (portal) {
                 WebPortal.YOUTUBE_MOBILE -> state.copy(
                     youtubeWebState = updatedPortalState,
-                    lastVisitedYoutubeUrl = cleanedUrl,
+                    lastVisitedYoutubeUrl = if (isGuestMode) state.lastVisitedYoutubeUrl else cleanedUrl,
                     watchHistory = updatedHistory
                 )
                 WebPortal.YOUTUBE_STUDIO -> state.copy(
                     studioWebState = updatedPortalState,
-                    lastVisitedStudioUrl = cleanedUrl
+                    lastVisitedStudioUrl = if (isGuestMode) state.lastVisitedStudioUrl else cleanedUrl
                 )
                 WebPortal.ANIMESALT -> state.copy(
                     animeSaltWebState = updatedPortalState,
-                    lastVisitedAnimeSaltUrl = cleanedUrl
+                    lastVisitedAnimeSaltUrl = if (isGuestMode) state.lastVisitedAnimeSaltUrl else cleanedUrl
                 )
                 WebPortal.GAMESNACKS -> state.copy(
                     gameSnacksWebState = updatedPortalState,
-                    lastVisitedGameSnacksUrl = cleanedUrl
+                    lastVisitedGameSnacksUrl = if (isGuestMode) state.lastVisitedGameSnacksUrl else cleanedUrl
                 )
                 WebPortal.YOUTUBE_MUSIC -> state.copy(
                     youtubeMusicWebState = updatedPortalState,
-                    lastVisitedYoutubeMusicUrl = cleanedUrl,
+                    lastVisitedYoutubeMusicUrl = if (isGuestMode) state.lastVisitedYoutubeMusicUrl else cleanedUrl,
                     watchHistory = updatedHistory
                 )
             }
@@ -912,8 +1170,17 @@ class TubeDeckViewModel(application: Application) : AndroidViewModel(application
             remove(KEY_LAST_YTMUSIC_URL)
         }
 
+        val currentAccount = _uiState.value.accountCenterState
+        val preserveLoginSession = !currentAccount.isGuestMode && currentAccount.activeAccount != null
+        if (preserveLoginSession) {
+            captureActiveAccountSession()
+        }
+
         val app = getApplication<Application>()
-        val report = WebCacheCleaner.burnAllSiteCaches(app)
+        val report = WebCacheCleaner.burnAllSiteCaches(
+            context = app,
+            preserveLoginSessions = preserveLoginSession
+        )
 
         _uiState.update { state ->
             state.copy(
@@ -952,7 +1219,11 @@ class TubeDeckViewModel(application: Application) : AndroidViewModel(application
                 } else {
                     state.autoUpdateDialogState
                 },
-                statusBannerMessage = "Junks burned • All site caches cleared (${report.formattedSize})"
+                statusBannerMessage = if (preserveLoginSession) {
+                    "Junks burned • Saved account stayed signed in (${report.formattedSize})"
+                } else {
+                    "Junks burned • All site caches cleared (${report.formattedSize})"
+                }
             )
         }
     }

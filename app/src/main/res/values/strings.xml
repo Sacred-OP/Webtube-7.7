@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">WEBTUBE</string>
-    <string name="app_version">8.0 stable</string>
+    <string name="app_version">8.1 stable</string>
     <string name="app_description">DONT WORRY PABITRA IS HERE</string>
     <string name="hub_subtitle">DONT WORRY PABITRA IS HERE</string>
     <string name="hub_badge_compat">ANDROID 7.0+ (API 24) READY</string>
@@ -102,4 +102,15 @@
     <string name="miniplayer_play_desc">Play video</string>
     <string name="miniplayer_pause_desc">Pause video</string>
     <string name="miniplayer_close_desc">Close miniplayer</string>
+    <string name="account_center_title">Account Center</string>
+    <string name="account_center_desc">Manage multiple saved accounts or browse in Guest Mode</string>
+    <string name="account_center_guest_mode">Guest Mode</string>
+    <string name="account_center_guest_subtitle">Temporary session — never saved to app data</string>
+    <string name="account_center_add_account">Add Account</string>
+    <string name="account_center_sign_in">Sign In</string>
+    <string name="account_center_switch_google">Switch Google Account</string>
+    <string name="account_center_exit_guest">Exit Guest</string>
+    <string name="account_center_saved_badge">Saved in app data</string>
+    <string name="account_center_active_badge">Active</string>
+    <string name="account_center_empty">No saved accounts yet. Add an account to sign in and switch quickly without OAuth.</string>
 </resources>

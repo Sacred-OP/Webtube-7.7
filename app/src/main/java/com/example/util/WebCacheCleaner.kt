@@ -26,18 +26,21 @@ data class CacheCleanReport(
  */
 object WebCacheCleaner {
 
-    private val WEBVIEW_DATABASES = listOf(
+    private val WEBVIEW_CACHE_DATABASES = listOf(
+        "webviewCache.db",
+        "webviewCache.db-journal"
+    )
+
+    private val WEBVIEW_SESSION_DATABASES = listOf(
         "webview.db",
         "webview.db-journal",
         "webview.db-wal",
         "webview.db-shm",
-        "webviewCache.db",
-        "webviewCache.db-journal",
         "webviewCookiesChromium.db",
         "webviewCookiesChromiumPrivate.db"
     )
 
-    private val APP_WEBVIEW_SUBDIRS_TO_CLEAN = listOf(
+    private val APP_WEBVIEW_CACHE_SUBDIRS = listOf(
         "Cache",
         "Code Cache",
         "GPUCache",
@@ -45,24 +48,27 @@ object WebCacheCleaner {
         "Default/Code Cache",
         "Default/GPUCache",
         "Default/Service Worker",
+        "Default/Shared Dictionary",
+        "Default/blob_storage",
+        "Service Worker",
+        "blob_storage"
+    )
+
+    private val APP_WEBVIEW_SESSION_SUBDIRS = listOf(
         "Default/IndexedDB",
         "Default/Local Storage",
         "Default/Session Storage",
         "Default/WebStorage",
-        "Default/Shared Dictionary",
-        "Default/blob_storage",
         "Default/databases",
         "Default/Cookies",
         "Default/Cookies-journal",
         "Default/Network Persistent State",
         "Default/QuotaManager",
         "Default/QuotaManager-journal",
-        "Service Worker",
         "IndexedDB",
         "Local Storage",
         "Session Storage",
         "WebStorage",
-        "blob_storage",
         "databases",
         "Cookies",
         "Cookies-journal"
@@ -80,25 +86,30 @@ object WebCacheCleaner {
         }
     }
 
-    fun burnAllSiteCaches(context: Context): CacheCleanReport {
+    fun burnAllSiteCaches(
+        context: Context,
+        preserveLoginSessions: Boolean = false
+    ): CacheCleanReport {
         var bytesFreed = 0L
         var itemsCleared = 0
 
-        // 1. Clear WebStorage (localStorage, sessionStorage, WebSQL, IndexedDB via Chromium API)
-        try {
-            WebStorage.getInstance().deleteAllData()
-            itemsCleared++
-        } catch (_: Throwable) {
-        }
+        if (!preserveLoginSessions) {
+            // 1. Clear WebStorage (localStorage, sessionStorage, WebSQL, IndexedDB via Chromium API)
+            try {
+                WebStorage.getInstance().deleteAllData()
+                itemsCleared++
+            } catch (_: Throwable) {
+            }
 
-        // 2. Clear all cookies + session cookies and flush to disk
-        try {
-            val cookieManager = CookieManager.getInstance()
-            cookieManager.removeSessionCookies(null)
-            cookieManager.removeAllCookies(null)
-            cookieManager.flush()
-            itemsCleared++
-        } catch (_: Throwable) {
+            // 2. Clear all cookies + session cookies and flush to disk
+            try {
+                val cookieManager = CookieManager.getInstance()
+                cookieManager.removeSessionCookies(null)
+                cookieManager.removeAllCookies(null)
+                cookieManager.flush()
+                itemsCleared++
+            } catch (_: Throwable) {
+            }
         }
 
         // 3. Clear SponsorBlock in-memory cache
@@ -108,8 +119,13 @@ object WebCacheCleaner {
         } catch (_: Throwable) {
         }
 
-        // 4. Delete legacy WebView SQLite databases
-        WEBVIEW_DATABASES.forEach { dbName ->
+        // 4. Delete legacy WebView SQLite databases (keep cookie DBs when preserving login sessions)
+        val databasesToClear = if (preserveLoginSessions) {
+            WEBVIEW_CACHE_DATABASES
+        } else {
+            WEBVIEW_CACHE_DATABASES + WEBVIEW_SESSION_DATABASES
+        }
+        databasesToClear.forEach { dbName ->
             try {
                 if (context.deleteDatabase(dbName)) {
                     itemsCleared++
@@ -154,7 +170,12 @@ object WebCacheCleaner {
         } catch (_: Throwable) {
         }
 
-        // 8. Clear Chromium app_webview directories (Service Worker, Cache, IndexedDB, Local Storage, Cookies, etc.)
+        // 8. Clear Chromium app_webview cache directories (keep Cookies/WebStorage when preserving login sessions)
+        val subdirsToClean = if (preserveLoginSessions) {
+            APP_WEBVIEW_CACHE_SUBDIRS
+        } else {
+            APP_WEBVIEW_CACHE_SUBDIRS + APP_WEBVIEW_SESSION_SUBDIRS
+        }
         try {
             val dataDir = context.applicationInfo.dataDir?.let { File(it) }
             val candidateRoots = listOfNotNull(
@@ -165,7 +186,7 @@ object WebCacheCleaner {
 
             candidateRoots.forEach { root ->
                 if (root.exists()) {
-                    APP_WEBVIEW_SUBDIRS_TO_CLEAN.forEach { relPath ->
+                    subdirsToClean.forEach { relPath ->
                         val target = File(root, relPath)
                         if (target.exists()) {
                             val (b, c) = deleteRecursivelyWithStats(target)

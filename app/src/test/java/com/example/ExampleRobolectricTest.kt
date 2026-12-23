@@ -27,9 +27,12 @@ class ExampleRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         assertEquals("WEBTUBE", context.getString(R.string.app_name))
         assertEquals("com.webtube.sacred", BuildConfig.APPLICATION_ID)
-        assertEquals("8.0 stable", context.getString(R.string.app_version))
+        assertEquals("8.1 stable", context.getString(R.string.app_version))
         assertEquals("DONT WORRY PABITRA IS HERE", context.getString(R.string.app_description))
-        assertEquals("8.0 stable", BuildConfig.VERSION_NAME)
+        assertEquals("8.1 stable", BuildConfig.VERSION_NAME)
+        assertEquals(81, BuildConfig.VERSION_CODE)
+        assertEquals("Account Center", context.getString(R.string.account_center_title))
+        assertEquals("Guest Mode", context.getString(R.string.account_center_guest_mode))
         assertEquals("https://m.youtube.com/", context.getString(R.string.portal_youtube_url))
         assertEquals("https://studio.youtube.com/", context.getString(R.string.portal_studio_url))
         assertEquals("https://animesalt.cx/", context.getString(R.string.portal_animesalt_url))
@@ -948,5 +951,277 @@ class ExampleRobolectricTest {
         assertFalse(BackgroundMediaService.hasActiveSession())
         assertEquals(null, BackgroundMediaService.mediaSessionTokenFlow.value)
         serviceController.destroy()
+    }
+
+    @Test
+    fun `AccountSessionManager persists multiple accounts and excludes guest mode`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences(
+            com.example.util.AccountSessionManager.PREFS_NAME,
+            Context.MODE_PRIVATE
+        )
+        prefs.edit().clear().commit()
+
+        val fakeJar = mutableMapOf<String, String>()
+        val writtenHeaders = mutableListOf<Pair<String, String>>()
+        var clearCount = 0
+        var flushCount = 0
+
+        val reader: (String) -> String? = { url -> fakeJar[url] }
+        val writer: (String, String) -> Unit = { url, header ->
+            writtenHeaders.add(url to header)
+            val pair = header.substringBefore(';').trim()
+            val existing = fakeJar[url]
+            fakeJar[url] = if (existing.isNullOrBlank()) pair else "$existing; $pair"
+        }
+        val flusher: () -> Unit = { flushCount++ }
+        val clearer: () -> Unit = {
+            clearCount++
+            fakeJar.clear()
+        }
+
+        // 1. Create first saved account and simulate signing in
+        val state1 = com.example.util.AccountSessionManager.createAndActivateAccount(
+            context = context,
+            requestedLabel = "Personal",
+            currentActiveAccountId = null,
+            currentlyInGuestMode = false,
+            cookieReader = reader,
+            sessionClearer = clearer
+        )
+        val personalId = state1.activeAccountId!!
+        assertEquals(1, state1.accounts.size)
+        assertEquals("Personal", state1.accounts.first().label)
+        assertFalse(state1.isGuestMode)
+
+        fakeJar["https://accounts.google.com/"] = "SID=personal_sid; __Host-1PLSID=host_token_1"
+        fakeJar["https://m.youtube.com/"] = "LOGIN_INFO=personal_yt; PREF=f6=400"
+
+        // 2. Create second saved account (should snapshot Personal first and clear live jar)
+        val state2 = com.example.util.AccountSessionManager.createAndActivateAccount(
+            context = context,
+            requestedLabel = "Studio",
+            currentActiveAccountId = personalId,
+            currentlyInGuestMode = false,
+            cookieReader = reader,
+            sessionClearer = clearer
+        )
+        val studioId = state2.activeAccountId!!
+        assertEquals(2, state2.accounts.size)
+        assertTrue(com.example.util.AccountSessionManager.hasSavedSnapshot(context, personalId))
+        assertTrue(fakeJar.isEmpty())
+
+        fakeJar["https://accounts.google.com/"] = "SID=studio_sid"
+        fakeJar["https://studio.youtube.com/"] = "LOGIN_INFO=studio_yt"
+
+        // 3. Enter Guest Mode (snapshots Studio, then wipes live jar)
+        val guestState = com.example.util.AccountSessionManager.enterGuestMode(
+            context = context,
+            currentActiveAccountId = studioId,
+            currentlyInGuestMode = false,
+            cookieReader = reader,
+            sessionClearer = clearer
+        )
+        assertTrue(guestState.isGuestMode)
+        assertEquals("Guest", guestState.activeBadgeLabel)
+        assertTrue(com.example.util.AccountSessionManager.hasSavedSnapshot(context, studioId))
+        assertTrue(fakeJar.isEmpty())
+
+        // Attempt to capture cookies while in Guest Mode -> must be refused
+        fakeJar["https://m.youtube.com/"] = "LOGIN_INFO=guest_secret_should_not_persist"
+        val guestSaved = com.example.util.AccountSessionManager.captureCurrentSessionForAccount(
+            context = context,
+            accountId = studioId,
+            isGuestMode = true,
+            cookieReader = reader
+        )
+        assertFalse(guestSaved)
+
+        // 4. Exit Guest Mode (wipes guest cookies, restores Studio without persisting guest data)
+        val afterGuest = com.example.util.AccountSessionManager.exitGuestMode(
+            context = context,
+            restoreAccountId = studioId,
+            cookieWriter = writer,
+            cookieFlusher = flusher,
+            sessionClearer = clearer
+        )
+        assertFalse(afterGuest.isGuestMode)
+        assertEquals(studioId, afterGuest.activeAccountId)
+        assertFalse(fakeJar["https://m.youtube.com/"].orEmpty().contains("guest_secret"))
+        assertTrue(fakeJar["https://studio.youtube.com/"].orEmpty().contains("LOGIN_INFO=studio_yt"))
+
+        // 5. Switch back to Personal and verify __Host- has no Domain= and shared cookies get Domain=.google.com/.youtube.com
+        writtenHeaders.clear()
+        val switchedToPersonal = com.example.util.AccountSessionManager.switchToAccount(
+            context = context,
+            targetAccountId = personalId,
+            currentActiveAccountId = studioId,
+            currentlyInGuestMode = false,
+            cookieReader = reader,
+            cookieWriter = writer,
+            cookieFlusher = flusher,
+            sessionClearer = clearer
+        )
+        assertEquals(personalId, switchedToPersonal.activeAccountId)
+        val hostHeader = writtenHeaders.firstOrNull { it.second.startsWith("__Host-1PLSID=") }?.second
+        val sidHeader = writtenHeaders.firstOrNull { it.second.startsWith("SID=personal_sid") }?.second
+        val ytHeader = writtenHeaders.firstOrNull { it.second.startsWith("LOGIN_INFO=personal_yt") }?.second
+        assertTrue(hostHeader != null && !hostHeader.contains("Domain=", ignoreCase = true) && hostHeader.contains("Secure"))
+        assertTrue(sidHeader != null && sidHeader.contains("Domain=.google.com"))
+        assertTrue(ytHeader != null && ytHeader.contains("Domain=.youtube.com"))
+
+        // 6. Rename and remove account
+        val renamed = com.example.util.AccountSessionManager.renameAccount(
+            context = context,
+            accountId = personalId,
+            newLabel = "Main Channel",
+            currentlyInGuestMode = false
+        )
+        assertEquals("Main Channel", renamed.activeAccount?.label)
+
+        val afterRemove = com.example.util.AccountSessionManager.removeAccount(
+            context = context,
+            accountId = studioId,
+            currentlyInGuestMode = false,
+            cookieWriter = writer,
+            cookieFlusher = flusher,
+            sessionClearer = clearer
+        )
+        assertEquals(1, afterRemove.accounts.size)
+        assertFalse(com.example.util.AccountSessionManager.hasSavedSnapshot(context, studioId))
+        assertTrue(clearCount >= 4)
+        assertTrue(flushCount >= 2)
+    }
+
+    @Test
+    fun `TubeDeckViewModel does not persist URLs or watch history in Guest Mode`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val mainPrefs = app.getSharedPreferences("tubedeck_prefs", Context.MODE_PRIVATE)
+        mainPrefs.edit().clear().commit()
+        val accountPrefs = app.getSharedPreferences(
+            com.example.util.AccountSessionManager.PREFS_NAME,
+            Context.MODE_PRIVATE
+        )
+        accountPrefs.edit().clear().commit()
+
+        val vm = TubeDeckViewModel(app)
+        vm.enterGuestMode()
+        assertTrue(vm.uiState.value.accountCenterState.isGuestMode)
+
+        vm.updateWebPageProgress(
+            portal = WebPortal.YOUTUBE_MOBILE,
+            url = "https://m.youtube.com/watch?v=guestVideo99",
+            title = "Guest Only Video - YouTube",
+            isLoading = false,
+            progress = 100,
+            canGoBack = true,
+            canGoForward = false
+        )
+
+        assertEquals(null, mainPrefs.getString("key_last_yt_url", null))
+        assertEquals(WebPortal.YOUTUBE_MOBILE.baseUrl, vm.uiState.value.lastVisitedYoutubeUrl)
+        assertTrue(vm.uiState.value.watchHistory.isEmpty())
+
+        vm.exitGuestMode()
+        assertFalse(vm.uiState.value.accountCenterState.isGuestMode)
+        assertEquals(null, mainPrefs.getString("key_last_yt_url", null))
+        assertTrue(vm.uiState.value.watchHistory.isEmpty())
+
+        // Verify non-guest mode still persists normally
+        vm.updateWebPageProgress(
+            portal = WebPortal.YOUTUBE_MOBILE,
+            url = "https://m.youtube.com/watch?v=savedVideo01",
+            title = "Saved User Video - YouTube",
+            isLoading = false,
+            progress = 100,
+            canGoBack = true,
+            canGoForward = false
+        )
+        assertEquals("https://m.youtube.com/watch?v=savedVideo01", mainPrefs.getString("key_last_yt_url", null))
+        assertEquals(1, vm.uiState.value.watchHistory.size)
+        assertEquals("Saved User Video", vm.uiState.value.watchHistory.first().title)
+    }
+
+    @Test
+    fun `Burn Junks preserves login session files when preserveLoginSessions is true`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val junkFile = java.io.File(app.cacheDir, "http_junk.bin").apply { writeText("junk") }
+        val updatesDir = java.io.File(app.cacheDir, "updates").apply { mkdirs() }
+        val stagedApk = java.io.File(updatesDir, "update.apk").apply { writeText("apk") }
+
+        val webViewRoot = java.io.File(app.applicationInfo.dataDir, "app_webview/Default").apply { mkdirs() }
+        val httpCacheDir = java.io.File(webViewRoot, "Cache").apply { mkdirs() }
+        val httpCacheEntry = java.io.File(httpCacheDir, "data_0").apply { writeText("cache") }
+        val cookiesFile = java.io.File(webViewRoot, "Cookies").apply { writeText("sqlite-cookies") }
+        val localStorageDir = java.io.File(webViewRoot, "Local Storage").apply { mkdirs() }
+        val localStorageEntry = java.io.File(localStorageDir, "00001.ldb").apply { writeText("storage") }
+
+        val report = com.example.util.WebCacheCleaner.burnAllSiteCaches(
+            context = app,
+            preserveLoginSessions = true
+        )
+        assertFalse(junkFile.exists())
+        assertFalse(stagedApk.exists())
+        assertFalse(httpCacheEntry.exists())
+        assertTrue(cookiesFile.exists())
+        assertTrue(localStorageEntry.exists())
+        assertTrue(report.bytesFreed >= 12L)
+
+        // Verify restoreSavedSessionIfLiveMissing recovers cookies only when live auth cookies are missing
+        val accountPrefs = app.getSharedPreferences(
+            com.example.util.AccountSessionManager.PREFS_NAME,
+            Context.MODE_PRIVATE
+        )
+        accountPrefs.edit().clear().commit()
+        val fakeJar = mutableMapOf<String, String>()
+        val state = com.example.util.AccountSessionManager.createAndActivateAccount(
+            context = app,
+            requestedLabel = "Main",
+            currentActiveAccountId = null,
+            currentlyInGuestMode = false,
+            cookieReader = { fakeJar[it] },
+            sessionClearer = { fakeJar.clear() }
+        )
+        val accountId = state.activeAccountId!!
+        fakeJar["https://m.youtube.com/"] = "LOGIN_INFO=token123; SAPISID=sapi456"
+        assertTrue(
+            com.example.util.AccountSessionManager.captureCurrentSessionForAccount(
+                context = app,
+                accountId = accountId,
+                isGuestMode = false,
+                cookieReader = { fakeJar[it] }
+            )
+        )
+
+        // Live cookies wiped -> should restore
+        fakeJar.clear()
+        val written = mutableListOf<String>()
+        val restored = com.example.util.AccountSessionManager.restoreSavedSessionIfLiveMissing(
+            context = app,
+            accountId = accountId,
+            isGuestMode = false,
+            cookieReader = { fakeJar[it] },
+            cookieWriter = { url, header ->
+                written.add(header)
+                val pair = header.substringBefore(';').trim()
+                val existing = fakeJar[url]
+                fakeJar[url] = if (existing.isNullOrBlank()) pair else "$existing; $pair"
+            },
+            cookieFlusher = {}
+        )
+        assertTrue(restored)
+        assertTrue(fakeJar["https://m.youtube.com/"].orEmpty().contains("LOGIN_INFO=token123"))
+        assertTrue(written.all { it.contains("Max-Age=31536000") })
+
+        // Calling again when live cookies exist -> no-op
+        val restoredAgain = com.example.util.AccountSessionManager.restoreSavedSessionIfLiveMissing(
+            context = app,
+            accountId = accountId,
+            isGuestMode = false,
+            cookieReader = { fakeJar[it] },
+            cookieWriter = { _, _ -> throw AssertionError("Should not overwrite live auth cookies") },
+            cookieFlusher = {}
+        )
+        assertFalse(restoredAgain)
     }
 }

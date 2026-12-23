@@ -270,7 +270,7 @@ object DeviceApprovalManager {
                     readTimeout = 15_000
                     instanceFollowRedirects = false
                     setRequestProperty("Accept", "application/json")
-                    setRequestProperty("User-Agent", "WEBTUBE-Android/8.0")
+                    setRequestProperty("User-Agent", "WEBTUBE-Android/8.1")
                 }
                 val code = conn.responseCode
                 if (code in 300..399) {

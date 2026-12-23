@@ -212,7 +212,8 @@ fun WebPortalViewScreen(
     onVideoUrlDetected: (String) -> Unit = {},
     onDownloadStatus: (String) -> Unit = {},
     onEndOfVideoReached: () -> Unit = {},
-    onToggleLandscapeGesture: (() -> Unit)? = null
+    onToggleLandscapeGesture: (() -> Unit)? = null,
+    onCaptureAccountSession: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val portalState: PortalWebState = when (portal) {
@@ -296,6 +297,7 @@ fun WebPortalViewScreen(
     val currentDownloadStatusCallback by rememberUpdatedState(onDownloadStatus)
     val currentAdvancedSettings by rememberUpdatedState(uiState.advancedSettings)
     val currentEndOfVideoCallback by rememberUpdatedState(onEndOfVideoReached)
+    val currentCaptureAccountCallback by rememberUpdatedState(onCaptureAccountSession)
 
     val enterMiniPlayer: (String?) -> Unit = { targetFeedUrl ->
         val view = webViewRef
@@ -618,8 +620,10 @@ fun WebPortalViewScreen(
         val view = webViewRef ?: return@LaunchedEffect
         if (portalState.clearCacheTrigger > handledClearCacheTrigger) {
             handledClearCacheTrigger = portalState.clearCacheTrigger
+            val preserveSession = !uiState.accountCenterState.isGuestMode &&
+                uiState.accountCenterState.activeAccount != null
             WebCacheCleaner.clearActiveWebViewInstance(view)
-            WebCacheCleaner.burnAllSiteCaches(context)
+            WebCacheCleaner.burnAllSiteCaches(context, preserveLoginSessions = preserveSession)
         }
     }
 
@@ -806,6 +810,9 @@ fun WebPortalViewScreen(
                                     },
                                     onDownloadStatus = { msg ->
                                         currentDownloadStatusCallback(msg)
+                                    },
+                                    onPageSessionFinished = {
+                                        currentCaptureAccountCallback()
                                     },
                                     onEnterFullscreen = { view, callback ->
                                         customFullscreenView = view
@@ -1322,7 +1329,8 @@ private fun configureAndroid7WebView(
     onEnterFullscreen: (View, WebChromeClient.CustomViewCallback) -> Unit,
     onExitFullscreen: () -> Unit,
     onLaunchFilePicker: (ValueCallback<Array<Uri>>) -> Unit,
-    onInterceptYouTubeVideoUrl: ((String) -> Unit)? = null
+    onInterceptYouTubeVideoUrl: ((String) -> Unit)? = null,
+    onPageSessionFinished: (() -> Unit)? = null
 ) {
     val downloadSource = when (portal) {
         WebPortal.YOUTUBE_STUDIO -> DownloadSource.YT_STUDIO
@@ -1560,6 +1568,7 @@ private fun configureAndroid7WebView(
                 WebDownloadHelper.injectDomDownloadInterceptor(view)
                 if (!isFeedBrowser) {
                     probeActivePlayingVideoUrl(view, onDetectedVideoUrl, portal = portal)
+                    onPageSessionFinished?.invoke()
                 }
                 onProgressUpdate(
                     url,

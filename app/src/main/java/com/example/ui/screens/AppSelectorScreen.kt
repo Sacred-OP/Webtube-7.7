@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayCircleFilled
 import androidx.compose.material.icons.filled.ScreenRotation
@@ -81,10 +82,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.model.AccountCenterState
 import com.example.model.AutoUpdateDialogState
 import com.example.model.PinnedPage
 import com.example.model.TubeDeckUiState
 import com.example.model.WebPortal
+import com.example.ui.components.AccountCenterDialog
 import com.example.ui.theme.SafeClickableSurface
 import com.example.ui.theme.SafeOutlinedButton
 import com.example.ui.theme.SafePrimaryButton
@@ -108,11 +111,20 @@ fun AppSelectorScreen(
     onDismissAutoUpdateDialog: () -> Unit = {},
     onTogglePortalVisibility: (WebPortal, Boolean) -> Unit = { _, _ -> },
     onResetAllPortalsVisible: () -> Unit = {},
+    onAddAccountAndSignIn: (String) -> Unit = {},
+    onSwitchAccount: (String) -> Unit = {},
+    onRenameAccount: (String, String) -> Unit = { _, _ -> },
+    onRemoveAccount: (String) -> Unit = {},
+    onEnterGuestMode: () -> Unit = {},
+    onExitGuestMode: () -> Unit = {},
+    onOpenGoogleSignIn: () -> Unit = {},
+    onOpenGoogleAccountChooser: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val safeTopAndCutoutInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout)
     val lifecycleOwner = LocalLifecycleOwner.current
     var showCustomiseCardsDialog by remember { mutableStateOf(false) }
+    var showAccountCenterDialog by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner, uiState.autoUpdateDialogState) {
         val observer = LifecycleEventObserver { _, event ->
@@ -245,12 +257,14 @@ fun AppSelectorScreen(
                         .widthIn(max = 1040.dp)
                 ) {
                     EngineControlsCard(
+                        accountCenterState = uiState.accountCenterState,
                         syncWebDarkTheme = uiState.syncWebDarkTheme,
                         smartStudioDesktopMode = uiState.smartStudioDesktopMode,
                         isLandscapeMode = uiState.isLandscapeMode,
                         showStudioDesktopOption = WebPortal.YOUTUBE_STUDIO in uiState.visiblePortals,
                         visiblePortalsCount = uiState.visiblePortals.size,
                         totalPortalsCount = WebPortal.entries.size,
+                        onOpenAccountCenter = { showAccountCenterDialog = true },
                         onToggleSyncWebDark = onToggleSyncWebDark,
                         onToggleSmartStudioDesktop = onToggleSmartStudioDesktop,
                         onToggleLandscapeMode = onToggleLandscapeMode,
@@ -260,6 +274,21 @@ fun AppSelectorScreen(
                     )
                 }
             }
+        }
+
+        if (showAccountCenterDialog) {
+            AccountCenterDialog(
+                accountCenterState = uiState.accountCenterState,
+                onAddAccountAndSignIn = onAddAccountAndSignIn,
+                onSwitchAccount = onSwitchAccount,
+                onRenameAccount = onRenameAccount,
+                onRemoveAccount = onRemoveAccount,
+                onEnterGuestMode = onEnterGuestMode,
+                onExitGuestMode = onExitGuestMode,
+                onOpenGoogleSignIn = onOpenGoogleSignIn,
+                onOpenGoogleAccountChooser = onOpenGoogleAccountChooser,
+                onDismiss = { showAccountCenterDialog = false }
+            )
         }
 
         if (showCustomiseCardsDialog) {
@@ -721,12 +750,14 @@ private fun PinnedPagesSection(
 
 @Composable
 private fun EngineControlsCard(
+    accountCenterState: AccountCenterState,
     syncWebDarkTheme: Boolean,
     smartStudioDesktopMode: Boolean,
     isLandscapeMode: Boolean,
     showStudioDesktopOption: Boolean,
     visiblePortalsCount: Int,
     totalPortalsCount: Int,
+    onOpenAccountCenter: () -> Unit,
     onToggleSyncWebDark: (Boolean) -> Unit,
     onToggleSmartStudioDesktop: (Boolean) -> Unit,
     onToggleLandscapeMode: (Boolean) -> Unit,
@@ -747,6 +778,105 @@ private fun EngineControlsCard(
                 .fillMaxWidth()
                 .padding(16.dp)
         ) {
+            // Account Center button (directly above Sync Web Dark Theme)
+            SafeClickableSurface(
+                onClick = onOpenAccountCenter,
+                shape = RoundedCornerShape(14.dp),
+                color = if (accountCenterState.isGuestMode) {
+                    MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                },
+                border = BorderStroke(
+                    1.dp,
+                    if (accountCenterState.isGuestMode) {
+                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
+                    } else {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
+                    }
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .testTag("account_center_button")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ManageAccounts,
+                            contentDescription = stringResource(R.string.account_center_title),
+                            tint = if (accountCenterState.isGuestMode) {
+                                MaterialTheme.colorScheme.onTertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = stringResource(R.string.account_center_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (accountCenterState.isGuestMode) {
+                                MaterialTheme.colorScheme.tertiary
+                            } else if (accountCenterState.activeAccount != null) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            }
+                        ) {
+                            Text(
+                                text = accountCenterState.activeBadgeLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (accountCenterState.isGuestMode) {
+                                    MaterialTheme.colorScheme.onTertiary
+                                } else if (accountCenterState.activeAccount != null) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .widthIn(max = 110.dp)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 12.dp),
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+            )
+
             // Setting 1: Sync Web Dark Theme (Title only, details removed)
             Row(
                 verticalAlignment = Alignment.CenterVertically,

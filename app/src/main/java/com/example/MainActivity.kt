@@ -129,6 +129,8 @@ fun TubeDeckApp(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 isAppOutdated = AppExpiryHelper.isAppExpired()
+            } else if (event == Lifecycle.Event.ON_PAUSE) {
+                viewModel.captureActiveAccountSession()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -283,6 +285,30 @@ fun TubeDeckApp(
                                 },
                                 onResetAllPortalsVisible = {
                                     viewModel.resetAllPortalsVisible()
+                                },
+                                onAddAccountAndSignIn = { label ->
+                                    viewModel.addAccount(label, openSignIn = true)
+                                },
+                                onSwitchAccount = { accountId ->
+                                    viewModel.switchAccount(accountId)
+                                },
+                                onRenameAccount = { accountId, newLabel ->
+                                    viewModel.renameAccount(accountId, newLabel)
+                                },
+                                onRemoveAccount = { accountId ->
+                                    viewModel.removeAccount(accountId)
+                                },
+                                onEnterGuestMode = {
+                                    viewModel.enterGuestMode()
+                                },
+                                onExitGuestMode = {
+                                    viewModel.exitGuestMode()
+                                },
+                                onOpenGoogleSignIn = {
+                                    viewModel.openGoogleSignIn(WebPortal.YOUTUBE_MOBILE)
+                                },
+                                onOpenGoogleAccountChooser = {
+                                    viewModel.openGoogleAccountChooser(WebPortal.YOUTUBE_MOBILE)
                                 }
                             )
                         }
@@ -322,6 +348,9 @@ fun TubeDeckApp(
                                 },
                                 onToggleLandscapeGesture = {
                                     viewModel.toggleLandscapeMode()
+                                },
+                                onCaptureAccountSession = {
+                                    viewModel.captureActiveAccountSession()
                                 }
                             )
                         }

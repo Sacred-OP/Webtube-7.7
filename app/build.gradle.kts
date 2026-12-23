@@ -16,8 +16,8 @@ android {
     applicationId = "com.webtube.sacred"
     minSdk = 24
     targetSdk = 36
-    versionCode = 80
-    versionName = "8.0 stable"
+    versionCode = 81
+    versionName = "8.1 stable"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
