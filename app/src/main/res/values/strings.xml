@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">WEBTUBE</string>
-    <string name="app_version">8.1 stable</string>
+    <string name="app_version">7.5 beta</string>
     <string name="app_description">DONT WORRY PABITRA IS HERE</string>
     <string name="hub_subtitle">DONT WORRY PABITRA IS HERE</string>
     <string name="hub_badge_compat">ANDROID 7.0+ (API 24) READY</string>
@@ -87,30 +87,4 @@
     <string name="first_launch_report_url">https://script.google.com/macros/s/AKfycbyvGFeiiMsaJAK5uky71M-8yzgzX8cY8f8ictU0tr9hq_4DxRTBTLKsmR4kjDm7dF1v/exec</string>
     <string name="advanced_tools_desc">Open advanced player, filter, SponsorBlock, RSS, history, and download tools</string>
     <string name="on_device_downloader_desc">Open on-device yt-dlp &amp; FFmpeg download sheet</string>
-    <string name="device_approval_url" translatable="false">https://script.google.com/macros/s/AKfycbwSfethQc0fdS17gzGuyjZ7HjwWKeiswFzgCKcnYvR7jFDPbDfjZfpuZf5gHupGr1Df0A/exec</string>
-    <string name="lock_checking_title">Checking Access</string>
-    <string name="lock_checking_desc">Verifying this phone with the owner\'s approval list…</string>
-    <string name="lock_pending_title">Access Approval Required</string>
-    <string name="lock_blocked_title">Access Blocked</string>
-    <string name="lock_offline_title">Internet Needed</string>
-    <string name="lock_device_code_label">YOUR DEVICE CODE</string>
-    <string name="lock_copy_code_label">Copy Code</string>
-    <string name="lock_copied_label">Copied</string>
-    <string name="lock_check_approval_label">Check</string>
-    <string name="app_outdated_message">App version is outdated. Update the app.</string>
-    <string name="app_outdated_update_button">Update</string>
-    <string name="miniplayer_play_desc">Play video</string>
-    <string name="miniplayer_pause_desc">Pause video</string>
-    <string name="miniplayer_close_desc">Close miniplayer</string>
-    <string name="account_center_title">Account Center</string>
-    <string name="account_center_desc">Manage multiple saved accounts or browse in Guest Mode</string>
-    <string name="account_center_guest_mode">Guest Mode</string>
-    <string name="account_center_guest_subtitle">Temporary session — never saved to app data</string>
-    <string name="account_center_add_account">Add Account</string>
-    <string name="account_center_sign_in">Sign In</string>
-    <string name="account_center_switch_google">Switch Google Account</string>
-    <string name="account_center_exit_guest">Exit Guest</string>
-    <string name="account_center_saved_badge">Saved in app data</string>
-    <string name="account_center_active_badge">Active</string>
-    <string name="account_center_empty">No saved accounts yet. Add an account to sign in and switch quickly without OAuth.</string>
 </resources>

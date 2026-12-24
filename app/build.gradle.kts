@@ -16,8 +16,8 @@ android {
     applicationId = "com.webtube.sacred"
     minSdk = 24
     targetSdk = 36
-    versionCode = 81
-    versionName = "8.1 stable"
+    versionCode = 75
+    versionName = "7.5 beta"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -67,6 +67,11 @@ android {
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
+  }
+  packaging {
+    jniLibs {
+      useLegacyPackaging = true
+    }
   }
 }
 
@@ -122,6 +127,8 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(variantOf(libs.jna) { artifactType("aar") })
+  implementation(libs.youtubedl.library)
+  implementation(libs.youtubedl.ffmpeg)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)

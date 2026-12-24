@@ -244,6 +244,5 @@ data class TubeDeckUiState(
     val isRefreshingRss: Boolean = false,
     val rssError: String? = null,
     val toolbarOrder: List<ToolbarActionId> = ToolbarActionId.DEFAULT_ORDER,
-    val accountCenterState: AccountCenterState = AccountCenterState(),
     val statusBannerMessage: String? = null
 )

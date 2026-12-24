@@ -1,8 +1,5 @@
 package com.example.ui.components
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
@@ -31,17 +28,15 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.BookmarkAdd
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RssFeed
+import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -65,12 +60,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.SleepTimerOption
 import com.example.model.SponsorBlockCategory
 import com.example.model.ToolbarActionId
@@ -80,7 +75,7 @@ import com.example.ui.theme.SafeClickableSurface
 import com.example.ui.theme.SafeOutlinedButton
 import com.example.ui.theme.SafePrimaryButton
 import com.example.ui.theme.SafeSwitch
-import com.example.util.DeviceApprovalManager
+import com.example.util.YtDlpDownloadManager
 
 private enum class AdvancedTab(val label: String) {
     PLAYER("Player"),
@@ -124,13 +119,13 @@ fun AdvancedControlsSheet(
     onMoveToolbarAction: (ToolbarActionId, Int) -> Unit,
     onResetToolbarOrder: () -> Unit,
     onOpenDownloader: () -> Unit,
-    onBurnJunks: () -> Unit
+    onBurnJunks: () -> Unit,
+    onStatusMessage: (String) -> Unit
 ) {
-    val settings = uiState.advancedSettings
     val context = LocalContext.current
-    val deviceCode = remember(context) { DeviceApprovalManager.getDeviceCode(context) }
-    val isLockActive = remember(context) { DeviceApprovalManager.isLockEnabled(context) }
-    var copiedDeviceCode by remember { mutableStateOf(false) }
+    val settings = uiState.advancedSettings
+    val isUpdatingYtDlp by YtDlpDownloadManager.isUpdatingEngine.collectAsStateWithLifecycle()
+    val engineStatus by YtDlpDownloadManager.engineStatus.collectAsStateWithLifecycle()
 
     var selectedTab by remember { mutableStateOf(AdvancedTab.PLAYER) }
     var rssInput by remember { mutableStateOf("") }
@@ -685,8 +680,26 @@ fun AdvancedControlsSheet(
                             ) {
                                 Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Open SnapYT Downloader")
+                                Text("Open On-Device Downloader")
                             }
+
+                            SafeOutlinedButton(
+                                onClick = { YtDlpDownloadManager.updateYoutubeDl(context, onStatusMessage) },
+                                enabled = !isUpdatingYtDlp,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                            ) {
+                                if (isUpdatingYtDlp) {
+                                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                } else {
+                                    Icon(Icons.Filled.SystemUpdateAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Update yt-dlp Engine")
+                            }
+                            Text(engineStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
 
@@ -710,74 +723,6 @@ fun AdvancedControlsSheet(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Lock,
-                                                contentDescription = "Device approval code",
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = "Device Approval Code",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = deviceCode,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = if (isLockActive) {
-                                                "Approval lock is active"
-                                            } else {
-                                                "Lock inactive (add your Google Sheet URL to activate)"
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    SafeOutlinedButton(
-                                        onClick = {
-                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                            cm?.setPrimaryClip(ClipData.newPlainText("WEBTUBE Device Code", deviceCode))
-                                            copiedDeviceCode = true
-                                        },
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier
-                                            .defaultMinSize(minHeight = 42.dp)
-                                            .testTag("tools_copy_device_code_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = if (copiedDeviceCode) Icons.Filled.Check else Icons.Filled.ContentCopy,
-                                            contentDescription = "Copy device code",
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(if (copiedDeviceCode) "Copied" else "Copy")
-                                    }
-                                }
-                            }
                         }
                     }
                 }

@@ -14,7 +14,6 @@ import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.Icon
-import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaSession
@@ -24,7 +23,6 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
-import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.annotation.DrawableRes
 import androidx.core.app.ServiceCompat
@@ -80,7 +78,6 @@ class BackgroundMediaService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
         if (action == ACTION_STOP) {
-            lastSyncedEnabled = false
             releaseMediaSession()
             releaseLocks()
             try {
@@ -148,20 +145,20 @@ class BackgroundMediaService : Service() {
                 startForeground(NOTIFICATION_ID, notification)
             }
         } catch (_: Throwable) {
-            // Keep the service & MediaSession alive with a regular notification fallback
-            // so Bluetooth earbud buttons remain active even if foreground promotion is restricted.
             try {
                 val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 nm?.notify(NOTIFICATION_ID, notification)
             } catch (_: Throwable) {
             }
+            releaseLocks()
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         return START_STICKY
     }
 
     override fun onDestroy() {
-        lastSyncedEnabled = false
         unregisterNoisyReceiver()
         releaseMediaSession()
         releaseLocks()
@@ -183,23 +180,6 @@ class BackgroundMediaService : Service() {
                     MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or
                         MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS
                 )
-                setPlaybackToLocal(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
-                        .build()
-                )
-
-                val sessionActivityIntent = Intent(this@BackgroundMediaService, MainActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                }
-                val sessionActivityPendingIntent = PendingIntent.getActivity(
-                    this@BackgroundMediaService,
-                    REQUEST_CODE_SESSION_ACTIVITY,
-                    sessionActivityIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-                setSessionActivity(sessionActivityPendingIntent)
 
                 val mediaButtonIntent = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
                     component = ComponentName(this@BackgroundMediaService, MediaButtonReceiver::class.java)
@@ -236,7 +216,6 @@ class BackgroundMediaService : Service() {
 
                     override fun onPlay() {
                         currentIsPlaying = true
-                        isUserPausedByControl = false
                         syncSessionPlaybackAndMetadata()
                         refreshNotification(this@BackgroundMediaService)
                         dispatchMediaAction(ACTION_PLAY)
@@ -244,7 +223,6 @@ class BackgroundMediaService : Service() {
 
                     override fun onPause() {
                         currentIsPlaying = false
-                        isUserPausedByControl = true
                         syncSessionPlaybackAndMetadata()
                         refreshNotification(this@BackgroundMediaService)
                         dispatchMediaAction(ACTION_PAUSE)
@@ -252,7 +230,6 @@ class BackgroundMediaService : Service() {
 
                     override fun onStop() {
                         currentIsPlaying = false
-                        isUserPausedByControl = true
                         syncSessionPlaybackAndMetadata()
                         refreshNotification(this@BackgroundMediaService)
                         dispatchMediaAction(ACTION_PAUSE)
@@ -260,7 +237,6 @@ class BackgroundMediaService : Service() {
 
                     override fun onSkipToNext() {
                         currentIsPlaying = true
-                        isUserPausedByControl = false
                         syncSessionPlaybackAndMetadata()
                         refreshNotification(this@BackgroundMediaService)
                         dispatchMediaAction(ACTION_NEXT)
@@ -268,7 +244,6 @@ class BackgroundMediaService : Service() {
 
                     override fun onSkipToPrevious() {
                         currentIsPlaying = true
-                        isUserPausedByControl = false
                         syncSessionPlaybackAndMetadata()
                         refreshNotification(this@BackgroundMediaService)
                         dispatchMediaAction(ACTION_PREVIOUS)
@@ -288,14 +263,13 @@ class BackgroundMediaService : Service() {
                         syncSessionPlaybackAndMetadata()
                         dispatchSeekPosition(safePos)
                     }
-                }, mainHandler)
+                })
 
                 isActive = true
             }
             mediaSession = session
             activeMediaSession = session
             mediaSessionToken = session.sessionToken
-            _mediaSessionTokenFlow.value = session.sessionToken
             syncSessionPlaybackAndMetadata()
         } catch (_: Throwable) {
         }
@@ -310,7 +284,6 @@ class BackgroundMediaService : Service() {
         mediaSession = null
         activeMediaSession = null
         mediaSessionToken = null
-        _mediaSessionTokenFlow.value = null
     }
 
 
@@ -376,7 +349,6 @@ class BackgroundMediaService : Service() {
         const val NOTIFICATION_ID = 4021
         private const val MEDIA_SESSION_TAG = "WEBTUBE_MEDIA_SESSION"
         private const val REQUEST_CODE_MEDIA_BUTTON = 4099
-        private const val REQUEST_CODE_SESSION_ACTIVITY = 4098
         private const val MAX_COVER_ART_DIMENSION_PX = 512
 
         const val ACTION_START = "com.example.service.START_BG_MEDIA"
@@ -408,13 +380,7 @@ class BackgroundMediaService : Service() {
         var currentTitle: String = "WEBTUBE"
 
         @Volatile
-        var currentArtist: String = "WEBTUBE"
-
-        @Volatile
         var currentIsPlaying: Boolean = true
-
-        @Volatile
-        var isUserPausedByControl: Boolean = false
 
         @Volatile
         var currentPositionMs: Long = PlaybackState.PLAYBACK_POSITION_UNKNOWN
@@ -439,9 +405,6 @@ class BackgroundMediaService : Service() {
         @Volatile
         var mediaSessionToken: MediaSession.Token? = null
             private set
-
-        private val _mediaSessionTokenFlow = MutableStateFlow<MediaSession.Token?>(null)
-        val mediaSessionTokenFlow: StateFlow<MediaSession.Token?> = _mediaSessionTokenFlow.asStateFlow()
 
         @Volatile
         private var lastHandledKeyCode: Int = KeyEvent.KEYCODE_UNKNOWN
@@ -501,7 +464,7 @@ class BackgroundMediaService : Service() {
                 if (keyEvent.keyCode == lastHandledKeyCode && keyEvent.downTime == lastHandledDownTime) {
                     return true
                 }
-                val nowMs = SystemClock.uptimeMillis()
+                val nowMs = android.os.SystemClock.uptimeMillis()
                 if (mappedAction == ACTION_PLAY_PAUSE &&
                     lastToggleWallTimeMs >= 0L &&
                     (nowMs - lastToggleWallTimeMs) < 220L
@@ -516,36 +479,15 @@ class BackgroundMediaService : Service() {
             }
 
             when (mappedAction) {
-                ACTION_PLAY -> {
-                    currentIsPlaying = true
-                    isUserPausedByControl = false
-                }
-                ACTION_PAUSE -> {
-                    currentIsPlaying = false
-                    isUserPausedByControl = true
-                }
-                ACTION_PLAY_PAUSE -> {
-                    currentIsPlaying = !currentIsPlaying
-                    isUserPausedByControl = !currentIsPlaying
-                }
-                ACTION_NEXT, ACTION_PREVIOUS -> {
-                    currentIsPlaying = true
-                    isUserPausedByControl = false
-                }
+                ACTION_PLAY -> currentIsPlaying = true
+                ACTION_PAUSE -> currentIsPlaying = false
+                ACTION_PLAY_PAUSE -> currentIsPlaying = !currentIsPlaying
+                ACTION_NEXT, ACTION_PREVIOUS -> currentIsPlaying = true
             }
             syncSessionPlaybackAndMetadata()
             refreshNotification(context)
             dispatchMediaAction(mappedAction)
             return true
-        }
-
-        fun isSystemAudioPlaying(context: Context): Boolean {
-            return try {
-                val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                am?.isMusicActive == true
-            } catch (_: Throwable) {
-                false
-            }
         }
 
         fun dispatchMediaAction(action: String) {
@@ -569,11 +511,10 @@ class BackgroundMediaService : Service() {
             }
         }
 
-        internal fun cleanTitle(rawTitle: String, fallback: String = "WEBTUBE"): String {
+        private fun cleanTitle(rawTitle: String, fallback: String = "WEBTUBE"): String {
             return rawTitle
                 .replace(Regex("^\\(\\d+\\)\\s*"), "")
-                .replace(Regex("\\s*-\\s*YouTube(?:\\s+Music)?$", RegexOption.IGNORE_CASE), "")
-                .replace(Regex("\\s*[|\\-–]\\s*AnimeSalt(?:\\.cx)?$", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("\\s*-\\s*YouTube$", RegexOption.IGNORE_CASE), "")
                 .trim()
                 .ifBlank { fallback }
         }
@@ -661,41 +602,29 @@ class BackgroundMediaService : Service() {
             }
         }
 
-        internal fun buildPlaybackState(
-            isPlaying: Boolean,
-            positionMs: Long = currentPositionMs,
-            elapsedRealtimeMs: Long = SystemClock.elapsedRealtime()
-        ): PlaybackState {
-            val state = if (isPlaying) {
-                PlaybackState.STATE_PLAYING
-            } else {
-                PlaybackState.STATE_PAUSED
-            }
-            return PlaybackState.Builder()
-                .setActions(SUPPORTED_MEDIA_ACTIONS)
-                .setState(
-                    state,
-                    positionMs,
-                    if (isPlaying) 1.0f else 0.0f,
-                    elapsedRealtimeMs
-                )
-                .build()
-        }
-
         private fun syncSessionPlaybackAndMetadata() {
             val session = activeMediaSession ?: return
             try {
-                if (!session.isActive) {
-                    session.isActive = true
+                val state = if (currentIsPlaying) {
+                    PlaybackState.STATE_PLAYING
+                } else {
+                    PlaybackState.STATE_PAUSED
                 }
-                session.setPlaybackState(buildPlaybackState(currentIsPlaying, currentPositionMs))
+                val playbackState = PlaybackState.Builder()
+                    .setActions(SUPPORTED_MEDIA_ACTIONS)
+                    .setState(
+                        state,
+                        currentPositionMs,
+                        if (currentIsPlaying) 1.0f else 0.0f
+                    )
+                    .build()
+                session.setPlaybackState(playbackState)
 
                 val cleaned = cleanTitle(currentTitle)
-                val artistLabel = currentArtist.ifBlank { "WEBTUBE" }
                 val metadataBuilder = MediaMetadata.Builder()
                     .putString(MediaMetadata.METADATA_KEY_TITLE, cleaned)
                     .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, cleaned)
-                    .putString(MediaMetadata.METADATA_KEY_ARTIST, artistLabel)
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, "WEBTUBE")
                 if (currentDurationMs > 0L) {
                     metadataBuilder.putLong(MediaMetadata.METADATA_KEY_DURATION, currentDurationMs)
                 }
@@ -856,18 +785,6 @@ class BackgroundMediaService : Service() {
             }
         }
 
-        fun hasActiveSession(): Boolean =
-            activeMediaSession?.isActive == true && mediaSessionToken != null
-
-        internal fun refreshActivePlaybackPriority() {
-            val session = activeMediaSession ?: return
-            try {
-                if (!session.isActive) session.isActive = true
-                session.setPlaybackState(buildPlaybackState(currentIsPlaying, currentPositionMs))
-            } catch (_: Throwable) {
-            }
-        }
-
         @Volatile
         private var lastSyncedEnabled: Boolean? = null
 
@@ -876,24 +793,17 @@ class BackgroundMediaService : Service() {
             enable: Boolean,
             title: String? = null,
             isPlaying: Boolean? = null,
-            artist: String? = null,
             @DrawableRes fallbackArtwork: Int? = null
         ) {
             try {
-                if (!artist.isNullOrBlank()) {
-                    currentArtist = artist
-                }
                 if (fallbackArtwork != null) {
                     setFallbackArtwork(context, fallbackArtwork)
                 }
-                if (enable && lastSyncedEnabled == true &&
-                    activeMediaSession?.isActive == true &&
-                    mediaSessionToken != null
-                ) {
+                if (enable && lastSyncedEnabled == true) {
                     updateMediaPlaybackState(context, title = title, isPlaying = isPlaying)
                     return
                 }
-                if (!enable && lastSyncedEnabled == false && activeMediaSession == null) {
+                if (!enable && lastSyncedEnabled == false) {
                     return
                 }
                 lastSyncedEnabled = enable
@@ -902,14 +812,12 @@ class BackgroundMediaService : Service() {
                 }
                 if (isPlaying != null) {
                     currentIsPlaying = isPlaying
-                    if (isPlaying) isUserPausedByControl = false
                 }
                 if (!enable) {
                     currentArtworkUrl = null
                     currentArtworkBitmap = null
                     currentPositionMs = PlaybackState.PLAYBACK_POSITION_UNKNOWN
                     currentDurationMs = -1L
-                    isUserPausedByControl = false
                 }
                 syncSessionPlaybackAndMetadata()
                 val appContext = context.applicationContext
@@ -919,11 +827,7 @@ class BackgroundMediaService : Service() {
                     if (isPlaying != null) putExtra(EXTRA_IS_PLAYING, isPlaying)
                 }
                 if (enable) {
-                    try {
-                        ContextCompat.startForegroundService(appContext, intent)
-                    } catch (_: Throwable) {
-                        appContext.startService(intent)
-                    }
+                    appContext.startService(intent)
                 } else {
                     val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                     nm?.cancel(NOTIFICATION_ID)

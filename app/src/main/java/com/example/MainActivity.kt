@@ -25,39 +25,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.model.AutoUpdateDialogState
 import com.example.model.ScreenDestination
 import com.example.model.WebPortal
 import com.example.ui.components.AdvancedControlsSheet
-import com.example.ui.components.AppOutdatedDialog
-import com.example.ui.components.FloatingDownloaderWindow
+import com.example.ui.components.DownloadQualitySheet
 import com.example.ui.components.FloatingSettingsMenu
 import com.example.ui.components.StatusToastBanner
 import com.example.ui.screens.AppSelectorScreen
-import com.example.ui.screens.AutoUpdateStatusDialog
-import com.example.ui.screens.DeviceLockScreen
 import com.example.ui.screens.WebPortalViewScreen
 import com.example.ui.theme.MyApplicationTheme
-import com.example.util.AppExpiryHelper
-import com.example.util.DeviceApprovalManager
-import com.example.util.DeviceApprovalState
 import com.example.util.FirstLaunchDriveReporter
 import com.example.util.NativeLogFilter
 import com.example.viewmodel.TubeDeckViewModel
@@ -105,45 +93,7 @@ fun TubeDeckApp(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity = context as? Activity
-    val coroutineScope = rememberCoroutineScope()
-    val lockEnabled = remember(context) { DeviceApprovalManager.isLockEnabled(context) }
-    var approvalState by remember {
-        mutableStateOf<DeviceApprovalState>(
-            if (lockEnabled) {
-                val code = DeviceApprovalManager.getDeviceCode(context)
-                if (DeviceApprovalManager.isCachedApproved(context, code)) {
-                    DeviceApprovalState.Approved(code)
-                } else {
-                    DeviceApprovalState.Checking
-                }
-            } else {
-                DeviceApprovalState.Approved(DeviceApprovalManager.getDeviceCode(context))
-            }
-        )
-    }
     var hasAppliedInitialOrientation by remember { mutableStateOf(false) }
-    var isAppOutdated by remember { mutableStateOf(AppExpiryHelper.isAppExpired()) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                isAppOutdated = AppExpiryHelper.isAppExpired()
-            } else if (event == Lifecycle.Event.ON_PAUSE) {
-                viewModel.captureActiveAccountSession()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
-    }
-
-    LaunchedEffect(lockEnabled) {
-        if (lockEnabled) {
-            approvalState = DeviceApprovalManager.verifyApproval(context)
-        }
-    }
 
     // Handle launcher shortcut clicks or external view intents
     LaunchedEffect(activity?.intent) {
@@ -171,26 +121,6 @@ fun TubeDeckApp(
     }
 
     val activeDestination = uiState.currentDestination
-    val sessionToken by com.example.service.BackgroundMediaService.mediaSessionTokenFlow.collectAsStateWithLifecycle()
-
-    DisposableEffect(activity, sessionToken, activeDestination) {
-        if (activity != null) {
-            activity.mediaController = if (activeDestination is ScreenDestination.WebPortalScreen && sessionToken != null) {
-                try {
-                    android.media.session.MediaController(activity, sessionToken!!)
-                } catch (_: Throwable) {
-                    null
-                }
-            } else {
-                null
-            }
-        }
-        onDispose {
-            if (activity != null && activeDestination !is ScreenDestination.WebPortalScreen) {
-                activity.mediaController = null
-            }
-        }
-    }
     val isActivePortalLoading = when (activeDestination) {
         is ScreenDestination.AppSelector -> false
         is ScreenDestination.WebPortalScreen -> when (activeDestination.portal) {
@@ -218,22 +148,7 @@ fun TubeDeckApp(
 
     MyApplicationTheme(darkTheme = uiState.isDarkTheme) {
         Surface(modifier = Modifier.fillMaxSize()) {
-            if (lockEnabled && approvalState !is DeviceApprovalState.Approved) {
-                DeviceLockScreen(
-                    state = approvalState,
-                    onRetryCheck = {
-                        approvalState = DeviceApprovalState.Checking
-                        coroutineScope.launch {
-                            approvalState = DeviceApprovalManager.verifyApproval(
-                                context = context,
-                                forceNetwork = true,
-                                countAsAppOpen = false
-                            )
-                        }
-                    }
-                )
-            } else {
-                Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize()) {
                 Crossfade(
                     targetState = activeDestination,
                     animationSpec = tween(durationMillis = 220),
@@ -285,30 +200,6 @@ fun TubeDeckApp(
                                 },
                                 onResetAllPortalsVisible = {
                                     viewModel.resetAllPortalsVisible()
-                                },
-                                onAddAccountAndSignIn = { label ->
-                                    viewModel.addAccount(label, openSignIn = true)
-                                },
-                                onSwitchAccount = { accountId ->
-                                    viewModel.switchAccount(accountId)
-                                },
-                                onRenameAccount = { accountId, newLabel ->
-                                    viewModel.renameAccount(accountId, newLabel)
-                                },
-                                onRemoveAccount = { accountId ->
-                                    viewModel.removeAccount(accountId)
-                                },
-                                onEnterGuestMode = {
-                                    viewModel.enterGuestMode()
-                                },
-                                onExitGuestMode = {
-                                    viewModel.exitGuestMode()
-                                },
-                                onOpenGoogleSignIn = {
-                                    viewModel.openGoogleSignIn(WebPortal.YOUTUBE_MOBILE)
-                                },
-                                onOpenGoogleAccountChooser = {
-                                    viewModel.openGoogleAccountChooser(WebPortal.YOUTUBE_MOBILE)
                                 }
                             )
                         }
@@ -348,26 +239,19 @@ fun TubeDeckApp(
                                 },
                                 onToggleLandscapeGesture = {
                                     viewModel.toggleLandscapeMode()
-                                },
-                                onCaptureAccountSession = {
-                                    viewModel.captureActiveAccountSession()
                                 }
                             )
                         }
                     }
                 }
 
-                // Floating SnapYT Downloader Window overlay
-                AnimatedVisibility(
-                    visible = uiState.isDownloaderWindowOpen,
-                    enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.92f),
-                    exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.92f)
-                ) {
-                    FloatingDownloaderWindow(
-                        downloaderUrl = uiState.downloaderTargetUrl,
-                        copiedVideoUrl = uiState.copiedVideoUrl,
-                        onClose = { viewModel.closeDownloaderWindow() },
-                        onDownloadStatus = { message ->
+                // On-Device yt-dlp + FFmpeg Downloader Sheet (replaces SnapYT floating window)
+                if (uiState.isDownloadSheetOpen) {
+                    DownloadQualitySheet(
+                        initialUrl = uiState.downloadTargetUrl,
+                        initialTitle = uiState.downloadTargetTitle,
+                        onDismiss = { viewModel.closeDownloaderWindow() },
+                        onStatusMessage = { message ->
                             viewModel.showDownloadStatusMessage(message)
                         }
                     )
@@ -414,8 +298,9 @@ fun TubeDeckApp(
                         onRemoveBlockedChannel = { viewModel.removeBlockedChannel(it) },
                         onMoveToolbarAction = { action, delta -> viewModel.moveToolbarAction(action, delta) },
                         onResetToolbarOrder = { viewModel.resetToolbarOrder() },
-                        onOpenDownloader = { viewModel.copyVideoLinkAndOpenDownloader() },
-                        onBurnJunks = { viewModel.clearWebCacheAndReset() }
+                        onOpenDownloader = { viewModel.openDownloadSheet() },
+                        onBurnJunks = { viewModel.clearWebCacheAndReset() },
+                        onStatusMessage = { viewModel.showDownloadStatusMessage(it) }
                     )
                 }
 
@@ -460,32 +345,6 @@ fun TubeDeckApp(
                         .windowInsetsPadding(WindowInsets.navigationBars)
                         .padding(bottom = 28.dp)
                 )
-            }
-            }
-
-            if (isAppOutdated) {
-                if (uiState.autoUpdateDialogState != AutoUpdateDialogState.Hidden) {
-                    AutoUpdateStatusDialog(
-                        dialogState = uiState.autoUpdateDialogState,
-                        onDismiss = { viewModel.dismissAutoUpdateDialog() },
-                        onRetry = {
-                            viewModel.startAutoUpdateCheck(
-                                context.getString(R.string.check_for_update_url)
-                            )
-                        },
-                        onInstallUpdate = {
-                            viewModel.triggerPendingApkInstall()
-                        }
-                    )
-                } else {
-                    AppOutdatedDialog(
-                        onUpdateClick = {
-                            viewModel.startAutoUpdateCheck(
-                                context.getString(R.string.check_for_update_url)
-                            )
-                        }
-                    )
-                }
             }
         }
     }

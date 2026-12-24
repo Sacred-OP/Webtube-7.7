@@ -159,7 +159,7 @@ object YouTubeRssHelper {
                     requestMethod = "GET"
                     connectTimeout = 8_000
                     readTimeout = 8_000
-                    setRequestProperty("User-Agent", "WEBTUBE-Android/8.1")
+                    setRequestProperty("User-Agent", "WEBTUBE-Android/7.5")
                 }
                 if (connection.responseCode !in 200..299) {
                     return@withContext Result.failure(

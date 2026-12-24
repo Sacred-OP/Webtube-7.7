@@ -27,12 +27,9 @@ class ExampleRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         assertEquals("WEBTUBE", context.getString(R.string.app_name))
         assertEquals("com.webtube.sacred", BuildConfig.APPLICATION_ID)
-        assertEquals("8.1 stable", context.getString(R.string.app_version))
+        assertEquals("7.5 beta", context.getString(R.string.app_version))
         assertEquals("DONT WORRY PABITRA IS HERE", context.getString(R.string.app_description))
-        assertEquals("8.1 stable", BuildConfig.VERSION_NAME)
-        assertEquals(81, BuildConfig.VERSION_CODE)
-        assertEquals("Account Center", context.getString(R.string.account_center_title))
-        assertEquals("Guest Mode", context.getString(R.string.account_center_guest_mode))
+        assertEquals("7.5 beta", BuildConfig.VERSION_NAME)
         assertEquals("https://m.youtube.com/", context.getString(R.string.portal_youtube_url))
         assertEquals("https://studio.youtube.com/", context.getString(R.string.portal_studio_url))
         assertEquals("https://animesalt.cx/", context.getString(R.string.portal_animesalt_url))
@@ -321,11 +318,11 @@ class ExampleRobolectricTest {
         // Simulate playing a video and triggering the floating downloader button
         viewModel.onVideoUrlDetected(WebPortal.YOUTUBE_MOBILE, "https://m.youtube.com/watch?v=dQw4w9WgXcQ")
         viewModel.copyVideoLinkAndOpenDownloader()
-        assertTrue(viewModel.uiState.value.isDownloaderWindowOpen)
-        assertEquals("https://www.snapyt.app/", viewModel.uiState.value.downloaderTargetUrl)
+        assertTrue(viewModel.uiState.value.isDownloadSheetOpen)
+        assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", viewModel.uiState.value.downloadTargetUrl)
         assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", viewModel.uiState.value.copiedVideoUrl)
         viewModel.closeDownloaderWindow()
-        assertFalse(viewModel.uiState.value.isDownloaderWindowOpen)
+        assertFalse(viewModel.uiState.value.isDownloadSheetOpen)
 
         // Pin current page from Floating Settings Button
         val initialPinCount = viewModel.uiState.value.pinnedPages.size
@@ -639,15 +636,44 @@ class ExampleRobolectricTest {
         assertTrue(extrasScript.contains("1.5"))
         assertTrue(extrasScript.contains("1.75"))
 
-        // Deep WebCacheCleaner wipes cache files including cached update APKs inside cacheDir/updates/
+        // yt-dlp request builder checks
+        val outDir = java.io.File(app.cacheDir, "test_ytdlp_out")
+        val opusReq = com.example.util.YtDlpDownloadManager.buildRequestForPreset(
+            url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            outputDir = outDir,
+            preset = com.example.model.DownloadQualityPreset.AUDIO_OPUS
+        )
+        val opusArgs = opusReq.buildCommand()
+        assertTrue(opusArgs.contains("--embed-metadata"))
+        assertTrue(opusArgs.contains("--embed-thumbnail"))
+        assertTrue(opusArgs.contains("opus"))
+
+        val videoReq = com.example.util.YtDlpDownloadManager.buildRequestForPreset(
+            url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            outputDir = outDir,
+            preset = com.example.model.DownloadQualityPreset.VIDEO_720P
+        )
+        val videoArgs = videoReq.buildCommand()
+        assertTrue(videoArgs.contains("mp4"))
+
+        val customReq = com.example.util.YtDlpDownloadManager.buildRequestForPreset(
+            url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            outputDir = outDir,
+            preset = com.example.model.DownloadQualityPreset.CUSTOM,
+            customFormat = "bestvideo[ext=mp4]+bestaudio"
+        )
+        assertTrue(customReq.buildCommand().contains("bestvideo[ext=mp4]+bestaudio"))
+
+        // Deep WebCacheCleaner wipes cache files while preserving updates/ APK staging dir
         val junkFile = java.io.File(app.cacheDir, "site_junk.bin").apply { writeText("cached-data") }
         val updateDir = java.io.File(app.cacheDir, "updates").apply { mkdirs() }
-        val stagedApk = java.io.File(updateDir, "pending.apk").apply { writeText("apk-payload") }
+        val stagedApk = java.io.File(updateDir, "pending.apk").apply { writeText("apk") }
         val report = com.example.util.WebCacheCleaner.burnAllSiteCaches(app)
         assertFalse(junkFile.exists())
-        assertFalse(stagedApk.exists())
-        assertFalse(updateDir.exists())
-        assertTrue(report.bytesFreed >= 22L)
+        assertTrue(stagedApk.exists())
+        assertTrue(report.bytesFreed >= 11L)
+        stagedApk.delete()
+        updateDir.delete()
 
         // ViewModel advanced tools: YouTube Music portal, blocklist, watchlist, history, toolbar reorder, sleep timer
         val vm = TubeDeckViewModel(app)
@@ -684,544 +710,5 @@ class ExampleRobolectricTest {
         assertEquals(com.example.model.SleepTimerOption.END_OF_VIDEO, vm.uiState.value.sleepTimerOption)
         vm.onEndOfVideoSleepTriggered()
         assertEquals(com.example.model.SleepTimerOption.OFF, vm.uiState.value.sleepTimerOption)
-    }
-
-    @Test
-    fun `device approval manager hashes ids, caches approval, and revokes when blocked`() =
-        kotlinx.coroutines.test.runTest {
-            val context = ApplicationProvider.getApplicationContext<Context>()
-            val prefs = context.getSharedPreferences("webtube_device_approval_prefs", Context.MODE_PRIVATE)
-            prefs.edit().clear().commit()
-
-            // Hashing is deterministic, formatted XXXX-XXXX-XXXX-XXXX, and never leaks raw ID
-            val hash1 = com.example.util.DeviceApprovalManager.hashToDeviceCode("abc123rawdevice")
-            val hash2 = com.example.util.DeviceApprovalManager.hashToDeviceCode("abc123rawdevice")
-            val hashOther = com.example.util.DeviceApprovalManager.hashToDeviceCode("differentdevice")
-            assertEquals(hash1, hash2)
-            assertFalse(hash1 == hashOther)
-            assertFalse(hash1.contains("abc123"))
-            assertTrue(Regex("^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$").matches(hash1))
-
-            assertEquals("A3F972C18B04D1E5", com.example.util.DeviceApprovalManager.normalizeCode("a3f9-72c1 8b04-d1e5"))
-
-            // Lock is active now that Google Sheet Web App URL is configured
-            assertTrue(com.example.util.DeviceApprovalManager.isLockEnabled(context))
-
-            val testUrl = "https://script.google.com/macros/s/test/exec"
-            val deviceCode = com.example.util.DeviceApprovalManager.getDeviceCode(context)
-
-            // Pending response keeps app locked
-            val pending = com.example.util.DeviceApprovalManager.verifyApproval(
-                context = context,
-                endpointUrl = testUrl,
-                fetcher = { 200 to """{"status":"pending"}""" }
-            )
-            assertTrue(pending is com.example.util.DeviceApprovalState.PendingApproval)
-            assertFalse(com.example.util.DeviceApprovalManager.isCachedApproved(context, deviceCode))
-
-            // Approved response unlocks and caches approval locally
-            val approved = com.example.util.DeviceApprovalManager.verifyApproval(
-                context = context,
-                endpointUrl = testUrl,
-                fetcher = { url ->
-                    assertTrue(url.contains("code=$deviceCode"))
-                    200 to """{"status":"approved"}"""
-                }
-            )
-            assertTrue(approved is com.example.util.DeviceApprovalState.Approved)
-            assertTrue(com.example.util.DeviceApprovalManager.isCachedApproved(context, deviceCode))
-
-            // Transient network error keeps previously approved friend unlocked offline
-            val offlineApproved = com.example.util.DeviceApprovalManager.verifyApproval(
-                context = context,
-                endpointUrl = testUrl,
-                forceNetwork = true,
-                fetcher = { throw java.io.IOException("No internet") }
-            )
-            assertTrue(offlineApproved is com.example.util.DeviceApprovalState.Approved)
-
-            // Blocking on sheet immediately revokes cached approval
-            val blocked = com.example.util.DeviceApprovalManager.verifyApproval(
-                context = context,
-                endpointUrl = testUrl,
-                forceNetwork = true,
-                fetcher = { 200 to """{"status":"blocked"}""" }
-            )
-            assertTrue(blocked is com.example.util.DeviceApprovalState.Blocked)
-            assertFalse(com.example.util.DeviceApprovalManager.isCachedApproved(context, deviceCode))
-
-            // Verify every-10-openings recheck interval
-            prefs.edit().clear().commit()
-            var networkChecks = 0
-            val initialApprove = com.example.util.DeviceApprovalManager.verifyApproval(
-                context = context,
-                endpointUrl = testUrl,
-                fetcher = {
-                    networkChecks++
-                    200 to """{"status":"approved"}"""
-                }
-            )
-            assertTrue(initialApprove is com.example.util.DeviceApprovalState.Approved)
-            assertEquals(1, networkChecks)
-            assertEquals(0, com.example.util.DeviceApprovalManager.getOpensSinceLastCheck(context))
-
-            // Opens 1 through 9 must not hit the server
-            repeat(9) { idx ->
-                val state = com.example.util.DeviceApprovalManager.verifyApproval(
-                    context = context,
-                    endpointUrl = testUrl,
-                    fetcher = {
-                        networkChecks++
-                        200 to """{"status":"approved"}"""
-                    }
-                )
-                assertTrue(state is com.example.util.DeviceApprovalState.Approved)
-                assertEquals(1, networkChecks)
-                assertEquals(idx + 1, com.example.util.DeviceApprovalManager.getOpensSinceLastCheck(context))
-            }
-
-            // Open 10 fails offline: stays unlocked and keeps counter >= 10 so next open retries
-            val tenthOffline = com.example.util.DeviceApprovalManager.verifyApproval(
-                context = context,
-                endpointUrl = testUrl,
-                fetcher = {
-                    networkChecks++
-                    throw java.io.IOException("Offline")
-                }
-            )
-            assertTrue(tenthOffline is com.example.util.DeviceApprovalState.Approved)
-            assertEquals(2, networkChecks)
-            assertTrue(com.example.util.DeviceApprovalManager.getOpensSinceLastCheck(context) >= 10)
-
-            // Next open (11) retries and resets counter on approved response
-            val retryOnline = com.example.util.DeviceApprovalManager.verifyApproval(
-                context = context,
-                endpointUrl = testUrl,
-                fetcher = {
-                    networkChecks++
-                    200 to """{"status":"approved"}"""
-                }
-            )
-            assertTrue(retryOnline is com.example.util.DeviceApprovalState.Approved)
-            assertEquals(3, networkChecks)
-            assertEquals(0, com.example.util.DeviceApprovalManager.getOpensSinceLastCheck(context))
-
-            // Another 9 opens stay cached, and the 10th revokes access if blocked on sheet
-            repeat(9) {
-                com.example.util.DeviceApprovalManager.verifyApproval(
-                    context = context,
-                    endpointUrl = testUrl,
-                    fetcher = {
-                        networkChecks++
-                        200 to """{"status":"blocked"}"""
-                    }
-                )
-            }
-            assertEquals(3, networkChecks)
-            val tenthBlocked = com.example.util.DeviceApprovalManager.verifyApproval(
-                context = context,
-                endpointUrl = testUrl,
-                fetcher = {
-                    networkChecks++
-                    200 to """{"status":"blocked"}"""
-                }
-            )
-            assertEquals(4, networkChecks)
-            assertTrue(tenthBlocked is com.example.util.DeviceApprovalState.Blocked)
-            assertFalse(com.example.util.DeviceApprovalManager.isCachedApproved(context, deviceCode))
-        }
-
-    @Test
-    fun `app expiry helper, animesalt media cleanup, and youtube miniplayer helper work correctly`() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-
-        // 15 Jan 2027 00:00:00 GMT+05:30 == 14 Jan 2027 18:30:00 UTC
-        val istCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("GMT+05:30")).apply {
-            clear()
-            set(2027, java.util.Calendar.JANUARY, 15, 0, 0, 0)
-            set(java.util.Calendar.MILLISECOND, 0)
-        }
-        val utcCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
-            clear()
-            set(2027, java.util.Calendar.JANUARY, 14, 18, 30, 0)
-            set(java.util.Calendar.MILLISECOND, 0)
-        }
-        assertEquals(utcCal.timeInMillis, com.example.util.AppExpiryHelper.cutoffEpochMillis)
-        assertEquals(istCal.timeInMillis, com.example.util.AppExpiryHelper.cutoffEpochMillis)
-        assertFalse(com.example.util.AppExpiryHelper.isAppExpired(istCal.timeInMillis - 1L))
-        assertTrue(com.example.util.AppExpiryHelper.isAppExpired(istCal.timeInMillis))
-        assertTrue(com.example.util.AppExpiryHelper.isAppExpired(istCal.timeInMillis + 60_000L))
-        assertEquals("App version is outdated. Update the app.", context.getString(R.string.app_outdated_message))
-        assertEquals("Update", context.getString(R.string.app_outdated_update_button))
-
-        // AnimeSalt title cleanup & Bluetooth pause/play flag tracking
-        assertEquals("Naruto Episode 1", BackgroundMediaService.cleanTitle("Naruto Episode 1 - AnimeSalt.cx"))
-        assertEquals("One Piece Ep 100", BackgroundMediaService.cleanTitle("One Piece Ep 100 | AnimeSalt"))
-        assertEquals("My Track", BackgroundMediaService.cleanTitle("My Track - YouTube Music"))
-        BackgroundMediaService.handleMediaKeyEvent(
-            context,
-            android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE)
-        )
-        assertTrue(BackgroundMediaService.isUserPausedByControl)
-        assertFalse(BackgroundMediaService.currentIsPlaying)
-        BackgroundMediaService.handleMediaKeyEvent(
-            context,
-            android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
-        )
-        assertFalse(BackgroundMediaService.isUserPausedByControl)
-        assertTrue(BackgroundMediaService.currentIsPlaying)
-
-        // YouTube MiniPlayer helper URL detection, offset clamping, and scripts
-        assertTrue(com.example.util.YouTubeMiniPlayerHelper.isWatchUrl("https://m.youtube.com/watch?v=dQw4w9WgXcQ"))
-        assertFalse(com.example.util.YouTubeMiniPlayerHelper.isWatchUrl("https://m.youtube.com/"))
-        assertFalse(com.example.util.YouTubeMiniPlayerHelper.isWatchUrl("https://m.youtube.com/shorts/abc12345678"))
-        assertTrue(com.example.util.YouTubeMiniPlayerHelper.isFeedOrHomeUrl("https://m.youtube.com/"))
-        assertTrue(com.example.util.YouTubeMiniPlayerHelper.isFeedOrHomeUrl("https://m.youtube.com/feed/subscriptions"))
-        assertFalse(com.example.util.YouTubeMiniPlayerHelper.isFeedOrHomeUrl("https://m.youtube.com/watch?v=dQw4w9WgXcQ"))
-        assertTrue(com.example.util.YouTubeMiniPlayerHelper.isYouTubeShortsUrl("https://m.youtube.com/shorts/abc12345678"))
-        assertEquals("dQw4w9WgXcQ", com.example.util.YouTubeMiniPlayerHelper.extractVideoId("https://m.youtube.com/watch?v=dQw4w9WgXcQ&t=12s"))
-        assertEquals(-100f to -50f, com.example.util.YouTubeMiniPlayerHelper.clampOffset(-150f, -50f, -100f, 0f, -200f, 0f))
-        assertTrue(com.example.util.YouTubeMiniPlayerHelper.buildMiniPlayerStyleScript(true).contains("webtube-miniplayer-style"))
-        assertTrue(com.example.util.YouTubeMiniPlayerHelper.buildMiniPlayerStyleScript(false).contains("removeChild"))
-        assertTrue(com.example.util.YouTubeMiniPlayerHelper.buildHomeClickInterceptorScript().contains("AndroidMiniPlayer"))
-
-        val feedBlocker = com.example.util.YouTubeMiniPlayerHelper.buildFeedAutoplayBlockerScript()
-        assertTrue(feedBlocker.contains("HTMLMediaElement.prototype.play"))
-        assertTrue(feedBlocker.contains("navigator.mediaSession"))
-        assertTrue(feedBlocker.contains("webtube-feed-silent-style"))
-        assertTrue(feedBlocker.contains("MutationObserver"))
-        assertTrue(com.example.util.YouTubeMiniPlayerHelper.isFeedBlockedMediaStreamUrl("rr1---sn-abc.googlevideo.com", "/videoplayback"))
-        assertTrue(com.example.util.YouTubeMiniPlayerHelper.isFeedBlockedMediaStreamUrl("m.youtube.com", "/api/stats/playback"))
-        assertFalse(com.example.util.YouTubeMiniPlayerHelper.isFeedBlockedMediaStreamUrl("i.ytimg.com", "/vi/abc/hqdefault.jpg"))
-        assertFalse(com.example.util.YouTubeMiniPlayerHelper.isFeedBlockedMediaStreamUrl("m.youtube.com", "/"))
-
-        val keepPlayingOn = com.example.util.YouTubeMiniPlayerHelper.buildMiniPlayerKeepPlayingScript(true)
-        assertTrue(keepPlayingOn.contains("window.__webtubeOrigPause"))
-        assertTrue(keepPlayingOn.contains("window.__webtubeMiniActive = true"))
-        assertTrue(keepPlayingOn.contains("window.__webtubeMiniGuardActive = true"))
-        assertTrue(keepPlayingOn.contains("window.__webtubeUserPaused = false"))
-        val keepPlayingOff = com.example.util.YouTubeMiniPlayerHelper.buildMiniPlayerKeepPlayingScript(false)
-        assertTrue(keepPlayingOff.contains("window.__webtubeMiniActive = false"))
-        assertTrue(keepPlayingOff.contains("window.__webtubeMiniGuardActive = false"))
-
-        // Verify PlaybackState includes fresh timestamp and all Bluetooth transport actions
-        val playingState = BackgroundMediaService.buildPlaybackState(
-            isPlaying = true,
-            positionMs = 42_000L,
-            elapsedRealtimeMs = 999_999L
-        )
-        assertEquals(android.media.session.PlaybackState.STATE_PLAYING, playingState.state)
-        assertEquals(42_000L, playingState.position)
-        assertEquals(999_999L, playingState.lastPositionUpdateTime)
-        assertTrue((playingState.actions and android.media.session.PlaybackState.ACTION_PLAY_PAUSE) != 0L)
-        assertTrue((playingState.actions and android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT) != 0L)
-        assertTrue((playingState.actions and android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0L)
-
-        val pausedState = BackgroundMediaService.buildPlaybackState(
-            isPlaying = false,
-            positionMs = 42_000L,
-            elapsedRealtimeMs = 1_000_500L
-        )
-        assertEquals(android.media.session.PlaybackState.STATE_PAUSED, pausedState.state)
-        assertEquals(0.0f, pausedState.playbackSpeed, 0.001f)
-
-        // Verify BackgroundMediaService keeps MediaSession active & exposes token for Activity binding
-        val serviceController = org.robolectric.Robolectric.buildService(BackgroundMediaService::class.java).create()
-        val service = serviceController.get()
-        service.onStartCommand(
-            android.content.Intent(context, BackgroundMediaService::class.java).apply {
-                action = BackgroundMediaService.ACTION_START
-                putExtra(BackgroundMediaService.EXTRA_TITLE, "Test Episode - AnimeSalt.cx")
-                putExtra(BackgroundMediaService.EXTRA_IS_PLAYING, true)
-            },
-            0,
-            1
-        )
-        assertTrue(BackgroundMediaService.hasActiveSession())
-        assertTrue(BackgroundMediaService.mediaSessionTokenFlow.value != null)
-        assertEquals("Test Episode", BackgroundMediaService.currentTitle)
-
-        service.onStartCommand(
-            android.content.Intent(context, BackgroundMediaService::class.java).apply {
-                action = BackgroundMediaService.ACTION_STOP
-            },
-            0,
-            2
-        )
-        assertFalse(BackgroundMediaService.hasActiveSession())
-        assertEquals(null, BackgroundMediaService.mediaSessionTokenFlow.value)
-        serviceController.destroy()
-    }
-
-    @Test
-    fun `AccountSessionManager persists multiple accounts and excludes guest mode`() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val prefs = context.getSharedPreferences(
-            com.example.util.AccountSessionManager.PREFS_NAME,
-            Context.MODE_PRIVATE
-        )
-        prefs.edit().clear().commit()
-
-        val fakeJar = mutableMapOf<String, String>()
-        val writtenHeaders = mutableListOf<Pair<String, String>>()
-        var clearCount = 0
-        var flushCount = 0
-
-        val reader: (String) -> String? = { url -> fakeJar[url] }
-        val writer: (String, String) -> Unit = { url, header ->
-            writtenHeaders.add(url to header)
-            val pair = header.substringBefore(';').trim()
-            val existing = fakeJar[url]
-            fakeJar[url] = if (existing.isNullOrBlank()) pair else "$existing; $pair"
-        }
-        val flusher: () -> Unit = { flushCount++ }
-        val clearer: () -> Unit = {
-            clearCount++
-            fakeJar.clear()
-        }
-
-        // 1. Create first saved account and simulate signing in
-        val state1 = com.example.util.AccountSessionManager.createAndActivateAccount(
-            context = context,
-            requestedLabel = "Personal",
-            currentActiveAccountId = null,
-            currentlyInGuestMode = false,
-            cookieReader = reader,
-            sessionClearer = clearer
-        )
-        val personalId = state1.activeAccountId!!
-        assertEquals(1, state1.accounts.size)
-        assertEquals("Personal", state1.accounts.first().label)
-        assertFalse(state1.isGuestMode)
-
-        fakeJar["https://accounts.google.com/"] = "SID=personal_sid; __Host-1PLSID=host_token_1"
-        fakeJar["https://m.youtube.com/"] = "LOGIN_INFO=personal_yt; PREF=f6=400"
-
-        // 2. Create second saved account (should snapshot Personal first and clear live jar)
-        val state2 = com.example.util.AccountSessionManager.createAndActivateAccount(
-            context = context,
-            requestedLabel = "Studio",
-            currentActiveAccountId = personalId,
-            currentlyInGuestMode = false,
-            cookieReader = reader,
-            sessionClearer = clearer
-        )
-        val studioId = state2.activeAccountId!!
-        assertEquals(2, state2.accounts.size)
-        assertTrue(com.example.util.AccountSessionManager.hasSavedSnapshot(context, personalId))
-        assertTrue(fakeJar.isEmpty())
-
-        fakeJar["https://accounts.google.com/"] = "SID=studio_sid"
-        fakeJar["https://studio.youtube.com/"] = "LOGIN_INFO=studio_yt"
-
-        // 3. Enter Guest Mode (snapshots Studio, then wipes live jar)
-        val guestState = com.example.util.AccountSessionManager.enterGuestMode(
-            context = context,
-            currentActiveAccountId = studioId,
-            currentlyInGuestMode = false,
-            cookieReader = reader,
-            sessionClearer = clearer
-        )
-        assertTrue(guestState.isGuestMode)
-        assertEquals("Guest", guestState.activeBadgeLabel)
-        assertTrue(com.example.util.AccountSessionManager.hasSavedSnapshot(context, studioId))
-        assertTrue(fakeJar.isEmpty())
-
-        // Attempt to capture cookies while in Guest Mode -> must be refused
-        fakeJar["https://m.youtube.com/"] = "LOGIN_INFO=guest_secret_should_not_persist"
-        val guestSaved = com.example.util.AccountSessionManager.captureCurrentSessionForAccount(
-            context = context,
-            accountId = studioId,
-            isGuestMode = true,
-            cookieReader = reader
-        )
-        assertFalse(guestSaved)
-
-        // 4. Exit Guest Mode (wipes guest cookies, restores Studio without persisting guest data)
-        val afterGuest = com.example.util.AccountSessionManager.exitGuestMode(
-            context = context,
-            restoreAccountId = studioId,
-            cookieWriter = writer,
-            cookieFlusher = flusher,
-            sessionClearer = clearer
-        )
-        assertFalse(afterGuest.isGuestMode)
-        assertEquals(studioId, afterGuest.activeAccountId)
-        assertFalse(fakeJar["https://m.youtube.com/"].orEmpty().contains("guest_secret"))
-        assertTrue(fakeJar["https://studio.youtube.com/"].orEmpty().contains("LOGIN_INFO=studio_yt"))
-
-        // 5. Switch back to Personal and verify __Host- has no Domain= and shared cookies get Domain=.google.com/.youtube.com
-        writtenHeaders.clear()
-        val switchedToPersonal = com.example.util.AccountSessionManager.switchToAccount(
-            context = context,
-            targetAccountId = personalId,
-            currentActiveAccountId = studioId,
-            currentlyInGuestMode = false,
-            cookieReader = reader,
-            cookieWriter = writer,
-            cookieFlusher = flusher,
-            sessionClearer = clearer
-        )
-        assertEquals(personalId, switchedToPersonal.activeAccountId)
-        val hostHeader = writtenHeaders.firstOrNull { it.second.startsWith("__Host-1PLSID=") }?.second
-        val sidHeader = writtenHeaders.firstOrNull { it.second.startsWith("SID=personal_sid") }?.second
-        val ytHeader = writtenHeaders.firstOrNull { it.second.startsWith("LOGIN_INFO=personal_yt") }?.second
-        assertTrue(hostHeader != null && !hostHeader.contains("Domain=", ignoreCase = true) && hostHeader.contains("Secure"))
-        assertTrue(sidHeader != null && sidHeader.contains("Domain=.google.com"))
-        assertTrue(ytHeader != null && ytHeader.contains("Domain=.youtube.com"))
-
-        // 6. Rename and remove account
-        val renamed = com.example.util.AccountSessionManager.renameAccount(
-            context = context,
-            accountId = personalId,
-            newLabel = "Main Channel",
-            currentlyInGuestMode = false
-        )
-        assertEquals("Main Channel", renamed.activeAccount?.label)
-
-        val afterRemove = com.example.util.AccountSessionManager.removeAccount(
-            context = context,
-            accountId = studioId,
-            currentlyInGuestMode = false,
-            cookieWriter = writer,
-            cookieFlusher = flusher,
-            sessionClearer = clearer
-        )
-        assertEquals(1, afterRemove.accounts.size)
-        assertFalse(com.example.util.AccountSessionManager.hasSavedSnapshot(context, studioId))
-        assertTrue(clearCount >= 4)
-        assertTrue(flushCount >= 2)
-    }
-
-    @Test
-    fun `TubeDeckViewModel does not persist URLs or watch history in Guest Mode`() {
-        val app = ApplicationProvider.getApplicationContext<Application>()
-        val mainPrefs = app.getSharedPreferences("tubedeck_prefs", Context.MODE_PRIVATE)
-        mainPrefs.edit().clear().commit()
-        val accountPrefs = app.getSharedPreferences(
-            com.example.util.AccountSessionManager.PREFS_NAME,
-            Context.MODE_PRIVATE
-        )
-        accountPrefs.edit().clear().commit()
-
-        val vm = TubeDeckViewModel(app)
-        vm.enterGuestMode()
-        assertTrue(vm.uiState.value.accountCenterState.isGuestMode)
-
-        vm.updateWebPageProgress(
-            portal = WebPortal.YOUTUBE_MOBILE,
-            url = "https://m.youtube.com/watch?v=guestVideo99",
-            title = "Guest Only Video - YouTube",
-            isLoading = false,
-            progress = 100,
-            canGoBack = true,
-            canGoForward = false
-        )
-
-        assertEquals(null, mainPrefs.getString("key_last_yt_url", null))
-        assertEquals(WebPortal.YOUTUBE_MOBILE.baseUrl, vm.uiState.value.lastVisitedYoutubeUrl)
-        assertTrue(vm.uiState.value.watchHistory.isEmpty())
-
-        vm.exitGuestMode()
-        assertFalse(vm.uiState.value.accountCenterState.isGuestMode)
-        assertEquals(null, mainPrefs.getString("key_last_yt_url", null))
-        assertTrue(vm.uiState.value.watchHistory.isEmpty())
-
-        // Verify non-guest mode still persists normally
-        vm.updateWebPageProgress(
-            portal = WebPortal.YOUTUBE_MOBILE,
-            url = "https://m.youtube.com/watch?v=savedVideo01",
-            title = "Saved User Video - YouTube",
-            isLoading = false,
-            progress = 100,
-            canGoBack = true,
-            canGoForward = false
-        )
-        assertEquals("https://m.youtube.com/watch?v=savedVideo01", mainPrefs.getString("key_last_yt_url", null))
-        assertEquals(1, vm.uiState.value.watchHistory.size)
-        assertEquals("Saved User Video", vm.uiState.value.watchHistory.first().title)
-    }
-
-    @Test
-    fun `Burn Junks preserves login session files when preserveLoginSessions is true`() {
-        val app = ApplicationProvider.getApplicationContext<Application>()
-        val junkFile = java.io.File(app.cacheDir, "http_junk.bin").apply { writeText("junk") }
-        val updatesDir = java.io.File(app.cacheDir, "updates").apply { mkdirs() }
-        val stagedApk = java.io.File(updatesDir, "update.apk").apply { writeText("apk") }
-
-        val webViewRoot = java.io.File(app.applicationInfo.dataDir, "app_webview/Default").apply { mkdirs() }
-        val httpCacheDir = java.io.File(webViewRoot, "Cache").apply { mkdirs() }
-        val httpCacheEntry = java.io.File(httpCacheDir, "data_0").apply { writeText("cache") }
-        val cookiesFile = java.io.File(webViewRoot, "Cookies").apply { writeText("sqlite-cookies") }
-        val localStorageDir = java.io.File(webViewRoot, "Local Storage").apply { mkdirs() }
-        val localStorageEntry = java.io.File(localStorageDir, "00001.ldb").apply { writeText("storage") }
-
-        val report = com.example.util.WebCacheCleaner.burnAllSiteCaches(
-            context = app,
-            preserveLoginSessions = true
-        )
-        assertFalse(junkFile.exists())
-        assertFalse(stagedApk.exists())
-        assertFalse(httpCacheEntry.exists())
-        assertTrue(cookiesFile.exists())
-        assertTrue(localStorageEntry.exists())
-        assertTrue(report.bytesFreed >= 12L)
-
-        // Verify restoreSavedSessionIfLiveMissing recovers cookies only when live auth cookies are missing
-        val accountPrefs = app.getSharedPreferences(
-            com.example.util.AccountSessionManager.PREFS_NAME,
-            Context.MODE_PRIVATE
-        )
-        accountPrefs.edit().clear().commit()
-        val fakeJar = mutableMapOf<String, String>()
-        val state = com.example.util.AccountSessionManager.createAndActivateAccount(
-            context = app,
-            requestedLabel = "Main",
-            currentActiveAccountId = null,
-            currentlyInGuestMode = false,
-            cookieReader = { fakeJar[it] },
-            sessionClearer = { fakeJar.clear() }
-        )
-        val accountId = state.activeAccountId!!
-        fakeJar["https://m.youtube.com/"] = "LOGIN_INFO=token123; SAPISID=sapi456"
-        assertTrue(
-            com.example.util.AccountSessionManager.captureCurrentSessionForAccount(
-                context = app,
-                accountId = accountId,
-                isGuestMode = false,
-                cookieReader = { fakeJar[it] }
-            )
-        )
-
-        // Live cookies wiped -> should restore
-        fakeJar.clear()
-        val written = mutableListOf<String>()
-        val restored = com.example.util.AccountSessionManager.restoreSavedSessionIfLiveMissing(
-            context = app,
-            accountId = accountId,
-            isGuestMode = false,
-            cookieReader = { fakeJar[it] },
-            cookieWriter = { url, header ->
-                written.add(header)
-                val pair = header.substringBefore(';').trim()
-                val existing = fakeJar[url]
-                fakeJar[url] = if (existing.isNullOrBlank()) pair else "$existing; $pair"
-            },
-            cookieFlusher = {}
-        )
-        assertTrue(restored)
-        assertTrue(fakeJar["https://m.youtube.com/"].orEmpty().contains("LOGIN_INFO=token123"))
-        assertTrue(written.all { it.contains("Max-Age=31536000") })
-
-        // Calling again when live cookies exist -> no-op
-        val restoredAgain = com.example.util.AccountSessionManager.restoreSavedSessionIfLiveMissing(
-            context = app,
-            accountId = accountId,
-            isGuestMode = false,
-            cookieReader = { fakeJar[it] },
-            cookieWriter = { _, _ -> throw AssertionError("Should not overwrite live auth cookies") },
-            cookieFlusher = {}
-        )
-        assertFalse(restoredAgain)
     }
 }

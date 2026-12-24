@@ -889,6 +889,11 @@ fun FloatingDownloaderWindow(
                                         if (!url.isNullOrBlank() && (url.startsWith("http://") || url.startsWith("https://"))) {
                                             currentWebsiteUrl = url
                                         }
+                                        if (view != null && !NetworkUtils.isInternetAvailable(view.context)) {
+                                            hasOfflineError = true
+                                            isLoading = false
+                                            return
+                                        }
                                         isLoading = true
                                     }
 
@@ -899,7 +904,9 @@ fun FloatingDownloaderWindow(
                                             currentWebsiteUrl = url
                                         }
                                         val pageTitle = view?.title.orEmpty()
-                                        if (view != null && pageTitle.contains("Webpage not available", ignoreCase = true)) {
+                                        if (view != null && (!NetworkUtils.isInternetAvailable(view.context) ||
+                                                pageTitle.contains("Webpage not available", ignoreCase = true))
+                                        ) {
                                             hasOfflineError = true
                                             return
                                         }
@@ -936,7 +943,7 @@ fun FloatingDownloaderWindow(
                                             desc.contains("ERR_NAME_NOT_RESOLVED", ignoreCase = true) ||
                                             desc.contains("ERR_ADDRESS_UNREACHABLE", ignoreCase = true) ||
                                             desc.contains("ERR_NETWORK_CHANGED", ignoreCase = true)
-                                        if (request?.isForMainFrame == true && isNetworkFailure) {
+                                        if ((request?.isForMainFrame == true || isOffline) && isNetworkFailure) {
                                             hasOfflineError = true
                                             isLoading = false
                                         }
